@@ -126,6 +126,10 @@ private
   FOmitXmlNameSpace: Boolean;
   // Sending data in multiple frames.
   FMultipleFrames: Boolean;
+  FNextHdlcFrame: Boolean;
+  FFirstSource: Integer;
+  FLastInformation: array[0..1] of Integer;
+  function HdlcComments(frame, source: Integer): string;
 
   class procedure GetTags(
     AType: TTranslatorOutputType;
@@ -684,6 +688,9 @@ begin
   FOmitXmlDeclaration := false;
   FOmitXmlNameSpace := false;
   FMultipleFrames := false;
+  FFirstSource := -1;
+  FLastInformation[0] := -1;
+  FLastInformation[1] := -1;
   FSystemTitle := TEncoding.ASCII.GetBytes('ABCDEFGH');
   FServerSystemTitle := TEncoding.ASCII.GetBytes('ABCDEFGH');
   FBlockCipherKey := TBytes.Create($00, $01, $02, $03, $04, $05, $06, $07, $08, $09, $0A, $0B, $0C, $0D, $0E, $0F);
@@ -1546,6 +1553,10 @@ begin
   FLastCommand := TCommand.None;
   FLastMessageFragment := False;
   FMultipleFrames := False;
+  FNextHdlcFrame := False;
+  FFirstSource := -1;
+  FLastInformation[0] := -1;
+  FLastInformation[1] := -1;
   FSending := False;
   FSSendSequence := 0;
   FSReceiveSequence := 0;
@@ -2008,6 +2019,51 @@ begin
   end;
 end;
 
+function TGXDLMSTranslator.HdlcComments(frame, source: Integer): string;
+const SupervisoryTypes: array[0..3] of string = ('RR', 'RNR', 'REJ', 'SREJ');
+var direction: Integer; text: string;
+begin
+  Result := '';
+  if not FComments then Exit;
+  if frame in [$93, $73] then
+  begin
+    FFirstSource := -1;
+    FLastInformation[0] := -1;
+    FLastInformation[1] := -1;
+  end;
+  if (frame and 3) = 3 then
+  begin
+    case frame of
+      $93: text := 'SNRM frame.';
+      $73: text := 'UA frame.';
+      $53: text := 'Disconnect Request frame.';
+      $1F: text := 'Disconnect mode.';
+      $13: text := 'Notification frame.';
+    else text := 'U frame.';
+    end;
+  end
+  else
+  begin
+    if (frame and 1) = 0 then
+    begin
+      if FFirstSource = -1 then FFirstSource := source;
+      direction := Ord(source <> FFirstSource);
+      if FLastInformation[direction] = frame then
+        Result := '<!-- Repeated I frame. -->' + sLineBreak
+      else if FLastInformation[direction] = -1 then
+        case frame of
+          $10: Result := '<!-- AARQ frame. -->' + sLineBreak;
+          $30: Result := '<!-- AARE frame. -->' + sLineBreak;
+        end;
+      FLastInformation[direction] := frame;
+      text := 'N(S): ' + IntToStr((frame shr 1) and 7);
+    end
+    else text := SupervisoryTypes[(frame shr 2) and 3];
+    text := text + ' N(R): ' + IntToStr(frame shr 5);
+  end;
+  Result := Result + '<!-- ' + text + ' -->' + sLineBreak;
+end;
+
 function TGXDLMSTranslator.MessageToXml(value: TGXByteBuffer): string;
 var bytes: TBytes; b: TGXByteBuffer; target, source, start, pos, j, frame, length_: Integer;
     kind: TInterfaceType; tag, prefix, lengthText: string;
@@ -2031,6 +2087,19 @@ begin
   wasMultiple := FMultipleFrames;
   bytes := GetPdu(value);
   fragmented := (kind = TInterfaceType.HDLC) and (wasMultiple or FMultipleFrames);
+  if kind = TInterfaceType.HDLC then
+  begin
+    if ((frame and 3) = 1) and (Length(FLastFramePdu) = 0) then
+    begin
+      FNextHdlcFrame := not FCompletePdu;
+      fragmented := True;
+    end
+    else if Length(FLastFramePdu) <> 0 then
+    begin
+      fragmented := fragmented or (FNextHdlcFrame and not FCompletePdu);
+      FNextHdlcFrame := False;
+    end;
+  end;
   FLastMessageFragment := fragmented and ((Length(bytes) = 0) or not FCompletePdu);
   if FOutputType = TTranslatorOutputType.StandardXml then prefix := 'x:' else prefix := '';
   if fragmented and not FCompletePdu then
@@ -2081,7 +2150,7 @@ begin
     lengthText := IntToHex(length_, 1);
     Result := '<TargetAddress Value="' + IntToHex(target, 1) + '" />' + sLineBreak +
       '<SourceAddress Value="' + IntToHex(source, 1) + '" />' + sLineBreak +
-      '<FrameType Value="' + IntToHex(frame, 2) + '" />' + sLineBreak + Result;
+      HdlcComments(frame, source) + '<FrameType Value="' + IntToHex(frame, 2) + '" />' + sLineBreak + Result;
   end
   else
   begin

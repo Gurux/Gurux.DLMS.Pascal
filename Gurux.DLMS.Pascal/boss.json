@@ -1,0 +1,8 @@
+{
+  "name": "Gurux.DLMS.Pascal",
+  "version": "0.0.0",
+  "description": "DLMS/COSEM client and server library for Delphi and Free Pascal for communicating with electricity, gas and water meters.",
+  "dependencies": {},
+  "mainsrc": "Development/",
+  "projects": []
+}

@@ -1,4 +1,4 @@
-program Gurux.DLMS.Simulator.Delphi;
+program Gurux.DLMS.Simulator.Pascal;
 
 uses
   Vcl.Forms,

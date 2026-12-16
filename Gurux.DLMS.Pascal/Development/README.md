@@ -2,8 +2,8 @@ See An [Gurux](http://www.gurux.org/ "Gurux") for an overview.
 
 Join the Gurux Community or follow [@Gurux](https://twitter.com/guruxorg "@Gurux") for project updates.
 
-Gurux.DLMS.Delphi library is a high-performance Delphi component that helps you to read you DLMS/COSEM compatible electricity, gas or water meters. We have try to make component so easy to use that you do not need understand protocol at all.
-We have made it with [Embarcadero](http://www.embarcadero.com) XE5 combiler.
+Gurux.DLMS.Pascal is a DLMS/COSEM library for Delphi and Free Pascal. Use it to read electricity, gas and water meters.
+The original implementation used Embarcadero Delphi XE5.
 
 For more info check out [Gurux.DLMS](http://www.gurux.fi/index.php?q=Gurux.DLMS "Gurux.DLMS").
 
@@ -23,7 +23,7 @@ Before use you must set following device parameters.
 Parameters are manufacturer spesific.
 
 
-```delphi
+```pascal
 
 Client := TGXDLMSClient.Create(
   // Is used Logican Name or Short Name referencing.
@@ -46,7 +46,7 @@ First you should send SNRM request and handle UA response.
 After that you will send AARQ request and handle AARE response.
 
 
-```delphi
+```pascal
 
 data := Client.SNRMRequest;
 if (data <> nil) then
@@ -79,7 +79,7 @@ writeln('Connection succeeded.');
 If parameters are right connection is made.
 Next you can read Association view and show all objects that meter can offer.
 
-```delphi
+```pascal
 /// Read Association View from the meter.
 reply := ReadDataBlock(Client.GetObjectsRequest());
 Client.ParseObjects(reply, True);
@@ -89,13 +89,13 @@ Result := Client.Objects;
 Now you can read wanted objects. After read you must close the connection by sending
 disconnecting request.
 
-```delphi
+```pascal
 ReadDLMSPacket(Client.DisconnectRequest());
 socket.Close();
 
 ```
 
-```delphi
+```pascal
 
 //Read DLMS packet from the meter.
 procedure TGXProgram.ReadDLMSPacket(data: TBytes; reply: TGXReplyData);
@@ -153,7 +153,7 @@ Using authentication
 
 When authentication (Access security) is used server(meter) can allow different rights to  the client.
 Example without authentication (None) only read is allowed.
-Gurux DLMS for Delphi component supports five different authentication level:
+Gurux.DLMS.Pascal supports five authentication levels:
 
 + None
 + Low
@@ -161,7 +161,7 @@ Gurux DLMS for Delphi component supports five different authentication level:
 In default Authentication level None is used. If other level is used password must also give.
 Used password depends from the meter.
 
-```delphi
+```pascal
 client.Authentication := TAuthentication.Low;
 FGXDLMSClient.Password := TEncoding.ASCII.GetBytes('12345678');
 ``` 
@@ -179,7 +179,7 @@ Note!
 
 
 
-```delphi
+```pascal
 //Write computer time to meter.
 if it.ClassType = TGXDLMSClock then
 begin

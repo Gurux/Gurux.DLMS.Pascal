@@ -30,10 +30,10 @@
 // Full text may be retrieved at http://www.gnu.org/licenses/gpl-2.0.txt
 //---------------------------------------------------------------------------
 
-program Gurux.DLMS.Client.Example.Delphi;
+program Gurux.DLMS.Client.Example.Pascal;
 
 {$APPTYPE CONSOLE}
-{$IFDEF FPC}{$R Gurux.DLMS.Client.Example.DelphiResource.rc}{$ELSE}{$R *.res}{$ENDIF}
+{$IFDEF FPC}{$R Gurux.DLMS.Client.Example.PascalResource.rc}{$ELSE}{$R *.res}{$ENDIF}
 
 uses SysUtils,
 GXProgram, GXCertificates,

@@ -1,4 +1,4 @@
-program Gurux.DLMS.Push.Listener.Example.Delphi;
+program Gurux.DLMS.Push.Listener.Example.Pascal;
 
 uses
   Vcl.Forms,

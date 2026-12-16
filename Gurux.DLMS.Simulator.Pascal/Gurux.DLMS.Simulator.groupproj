@@ -3,7 +3,7 @@
         <ProjectGuid>{12C33A3D-3E60-42D2-B1A7-C9E63AF02DFD}</ProjectGuid>
     </PropertyGroup>
     <ItemGroup>
-        <Projects Include="Gurux.DLMS.Simulator.Delphi.dproj">
+        <Projects Include="Gurux.DLMS.Simulator.Pascal.dproj">
             <Dependencies>..\Development\GuruxDLMS.dproj</Dependencies>
         </Projects>
         <Projects Include="..\Development\GuruxDLMS.dproj">
@@ -17,14 +17,14 @@
             <Default.Personality/>
         </BorlandProject>
     </ProjectExtensions>
-    <Target Name="Gurux_DLMS_Simulator_Delphi" DependsOnTargets="GuruxDLMS">
-        <MSBuild Projects="Gurux.DLMS.Simulator.Delphi.dproj"/>
+    <Target Name="Gurux_DLMS_Simulator_Pascal" DependsOnTargets="GuruxDLMS">
+        <MSBuild Projects="Gurux.DLMS.Simulator.Pascal.dproj"/>
     </Target>
-    <Target Name="Gurux_DLMS_Simulator_Delphi:Clean" DependsOnTargets="GuruxDLMS:Clean">
-        <MSBuild Projects="Gurux.DLMS.Simulator.Delphi.dproj" Targets="Clean"/>
+    <Target Name="Gurux_DLMS_Simulator_Pascal:Clean" DependsOnTargets="GuruxDLMS:Clean">
+        <MSBuild Projects="Gurux.DLMS.Simulator.Pascal.dproj" Targets="Clean"/>
     </Target>
-    <Target Name="Gurux_DLMS_Simulator_Delphi:Make" DependsOnTargets="GuruxDLMS:Make">
-        <MSBuild Projects="Gurux.DLMS.Simulator.Delphi.dproj" Targets="Make"/>
+    <Target Name="Gurux_DLMS_Simulator_Pascal:Make" DependsOnTargets="GuruxDLMS:Make">
+        <MSBuild Projects="Gurux.DLMS.Simulator.Pascal.dproj" Targets="Make"/>
     </Target>
     <Target Name="GuruxDLMS">
         <MSBuild Projects="..\Development\GuruxDLMS.dproj"/>
@@ -36,13 +36,13 @@
         <MSBuild Projects="..\Development\GuruxDLMS.dproj" Targets="Make"/>
     </Target>
     <Target Name="Build">
-        <CallTarget Targets="Gurux_DLMS_Simulator_Delphi;GuruxDLMS"/>
+        <CallTarget Targets="Gurux_DLMS_Simulator_Pascal;GuruxDLMS"/>
     </Target>
     <Target Name="Clean">
-        <CallTarget Targets="Gurux_DLMS_Simulator_Delphi:Clean;GuruxDLMS:Clean"/>
+        <CallTarget Targets="Gurux_DLMS_Simulator_Pascal:Clean;GuruxDLMS:Clean"/>
     </Target>
     <Target Name="Make">
-        <CallTarget Targets="Gurux_DLMS_Simulator_Delphi:Make;GuruxDLMS:Make"/>
+        <CallTarget Targets="Gurux_DLMS_Simulator_Pascal:Make;GuruxDLMS:Make"/>
     </Target>
     <Import Project="$(BDS)\Bin\CodeGear.Group.Targets" Condition="Exists('$(BDS)\Bin\CodeGear.Group.Targets')"/>
 </Project>
