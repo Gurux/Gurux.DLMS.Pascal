@@ -1,42 +1,38 @@
-//
-// --------------------------------------------------------------------------
-//  Gurux Ltd
-//
-//
-//
-// Filename:        $HeadURL$
-//
-// Version:         $Revision$,
-//                  $Date$
-//                  $Author$
-//
-// Copyright (c) Gurux Ltd
-//
-//---------------------------------------------------------------------------
-//
-//  DESCRIPTION
-//
-// This file is a part of Gurux Device Framework.
-//
-// Gurux Device Framework is Open Source software; you can redistribute it
-// and/or modify it under the terms of the GNU General Public License
-// as published by the Free Software Foundation; version 2 of the License.
-// Gurux Device Framework is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-// See the GNU General Public License for more details.
-//
-// This code is licensed under the GNU General Public License v2.
-// Full text may be retrieved at http://www.gnu.org/licenses/gpl-2.0.txt
-//---------------------------------------------------------------------------
+{ --------------------------------------------------------------------------
+  Gurux Ltd
+
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
 
 unit Gurux.DLMS.Objects.GXDLMSMessageHandler;
 
 interface
 
-uses GXCommon, SysUtils, Rtti, System.Generics.Collections,
+uses GXCommon, SysUtils, Rtti, Generics.Collections,
 Gurux.DLMS.ObjectType, Gurux.DLMS.DataType, Gurux.DLMS.GXDLMSObject,
-Gurux.DLMS.GXDateTime, Gurux.DLMS.GXDLMSScriptAction;
+Gurux.DLMS.GXDateTime, Gurux.DLMS.GXDLMSScriptAction,
+  Gurux.DLMS.Compatibility;
 
 type
 TGXDLMSMessageHandler = class(TGXDLMSObject)
@@ -46,7 +42,7 @@ TGXDLMSMessageHandler = class(TGXDLMSObject)
 
   constructor Create; overload;
   constructor Create(ln: string); overload;
-  constructor Create(ln: string; sn: System.UInt16); overload;
+  constructor Create(ln: string; sn: UInt16); overload;
 
   property ListeningWindow : TList<TPair<TGXDateTime, TGXDateTime>> read FListeningWindow;
   property AllowedSenders : TArray<String> read FAllowedSenders write FAllowedSenders;
@@ -67,6 +63,20 @@ end;
 
 implementation
 
+type
+  // Named specialization for checked TValue boxing.
+  TGXMessageHandlerBoxed1 = TArray<String>;
+  // Named specialization for checked TValue boxing.
+  TGXMessageHandlerBoxed2 = TList<TPair<String, TPair<Integer, TGXDLMSScriptAction>>>;
+
+
+type
+  // Named specialization for Delphi/FPC constructor compatibility.
+  TGXMessageHandlerCollection1 = TList<TPair<TGXDateTime, TGXDateTime>>;
+  // Named specialization for Delphi/FPC constructor compatibility.
+  TGXMessageHandlerCollection2 = TList<TPair<String, TPair<Integer, TGXDLMSScriptAction>>>;
+
+
 constructor TGXDLMSMessageHandler.Create;
 begin
   Create('', 0);
@@ -77,11 +87,11 @@ begin
   Create(ln, 0);
 end;
 
-constructor TGXDLMSMessageHandler.Create(ln: string; sn: System.UInt16);
+constructor TGXDLMSMessageHandler.Create(ln: string; sn: UInt16);
 begin
   inherited Create(TObjectType.otMessageHandler, ln, 0);
-  FListeningWindow := TList<TPair<TGXDateTime, TGXDateTime>>.Create();
-  FSendersAndActions := TList<TPair<String, TPair<Integer, TGXDLMSScriptAction>>>.Create();
+  FListeningWindow := TGXMessageHandlerCollection1.Create();
+  FSendersAndActions := TGXMessageHandlerCollection2.Create();
 end;
 
 destructor TGXDLMSMessageHandler.Destroy;
@@ -117,7 +127,7 @@ end;
 function TGXDLMSMessageHandler.GetValues() : TArray<TValue>;
 begin
   Result := TArray<TValue>.Create(FLogicalName, FListeningWindow,
-  TValue.From(FAllowedSenders), FSendersAndActions);
+  TValue.From<TGXMessageHandlerBoxed1>(FAllowedSenders), FSendersAndActions);
 end;
 
 function TGXDLMSMessageHandler.GetAttributeIndexToRead(All: Boolean): TArray<Integer>;
@@ -177,14 +187,14 @@ function TGXDLMSMessageHandler.GetValue(e: TValueEventArgs): TValue;
 begin
   if e.Index = 1 then
   begin
-    Result := TValue.From(TGXDLMSObject.GetLogicalName(FLogicalName));
+    Result := TValue.From<TBytes>(TGXDLMSObject.GetLogicalName(FLogicalName));
   end
   else if e.Index = 2 Then
     Result := FListeningWindow
   else if e.Index = 3 Then
-    Result := TValue.From(FAllowedSenders)
+    Result := TValue.From<TGXMessageHandlerBoxed1>(FAllowedSenders)
   else if e.Index = 4 Then
-    Result := TValue.From(FSendersAndActions)
+    Result := TValue.From<TGXMessageHandlerBoxed2>(FSendersAndActions)
   else
     raise Exception.Create('GetValue failed. Invalid attribute index.');
 end;
@@ -203,23 +213,23 @@ begin
   else if e.Index = 2 Then
   begin
     ListeningWindow.Clear();
-    if e.Value.IsType<TArray<TValue>>() Then
-      for it in e.Value.AsType<TArray<TValue>> do
+    if (e.Value.IsType<TGXValueArray>()) Then
+      for it in e.Value.AsType<TGXValueArray>() do
         begin
-          tmp := it.AsType<TArray<TValue>>();
-          starttm := TGXCommon.ChangeType(tmp[0].AsType<TBytes>, TDataType.dtDateTime).AsType<TGXDateTime>;
-          endtm := TGXCommon.ChangeType(tmp[1].AsType<TBytes>, TDataType.dtDateTime).AsType<TGXDateTime>;
+          tmp := it.AsType<TGXValueArray>();
+          starttm := TGXCommon.ChangeType(tmp[0].AsType<TBytes>(), TDataType.dtDateTime).AsType<TGXDateTime>();
+          endtm := TGXCommon.ChangeType(tmp[1].AsType<TBytes>(), TDataType.dtDateTime).AsType<TGXDateTime>();
           ListeningWindow.Add(TPair<TGXDateTime, TGXDateTime>.Create(starttm, endtm));
         end;
   end
   else if e.Index = 3 Then
   begin
-      if e.Value.IsType<TArray<TValue>>() Then
+      if (e.Value.IsType<TGXValueArray>()) Then
       begin
           strs := TList<String>.Create();
           try
-            for it in e.Value.AsType<TArray<TValue>> do
-              strs.Add(TEncoding.ASCII.GetString(it.AsType<TBytes>));
+            for it in e.Value.AsType<TGXValueArray>() do
+              strs.Add(TEncoding.ASCII.GetString(it.AsType<TBytes>()));
 
             AllowedSenders := strs.ToArray();
           finally
@@ -227,18 +237,18 @@ begin
           end;
       end
       else
-        AllowedSenders := TArray<String>.Create();
+        AllowedSenders := nil;
   end
   else if e.Index = 4 Then
   begin
       SendersAndActions.Clear();
-      if e.Value.IsType<TArray<TValue>>() Then
+      if (e.Value.IsType<TGXValueArray>()) Then
       begin
-          for it in e.Value.AsType<TArray<TValue>> do
+          for it in e.Value.AsType<TGXValueArray>() do
           begin
-              tmp := it.AsType<TArray<TValue>>();
+              tmp := it.AsType<TGXValueArray>();
 //              string id = ASCIIEncoding.ASCII.GetString((byte[])tmp[0]);
-              tmp2 := tmp[1].AsType<TArray<TValue>>();
+              tmp2 := tmp[1].AsType<TGXValueArray>();
               {TODO:
               KeyValuePair<int, GXDLMSScriptAction> executed_script = new KeyValuePair<int, GXDLMSScriptAction>(Convert.ToInt32(tmp2[1], tmp2[2]));
               SendersAndActions.Add(new KeyValuePair<string, KeyValuePair<int, GXDLMSScriptAction>>(id, tmp[1] as GXDateTime));

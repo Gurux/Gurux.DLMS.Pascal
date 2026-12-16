@@ -1,34 +1,29 @@
-//
-// --------------------------------------------------------------------------
-//  Gurux Ltd
-//
-//
-//
-// Filename:        $HeadURL$
-//
-// Version:         $Revision$,
-//                  $Date$
-//                  $Author$
-//
-// Copyright (c) Gurux Ltd
-//
-//---------------------------------------------------------------------------
-//
-//  DESCRIPTION
-//
-// This file is a part of Gurux Device Framework.
-//
-// Gurux Device Framework is Open Source software; you can redistribute it
-// and/or modify it under the terms of the GNU General Public License
-// as published by the Free Software Foundation; version 2 of the License.
-// Gurux Device Framework is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-// See the GNU General Public License for more details.
-//
-// This code is licensed under the GNU General Public License v2.
-// Full text may be retrieved at http://www.gnu.org/licenses/gpl-2.0.txt
-//---------------------------------------------------------------------------
+{ --------------------------------------------------------------------------
+  Gurux Ltd
+
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
 
 unit Gurux.DLMS.Objects.GXDLMSActionSchedule;
 
@@ -38,7 +33,7 @@ uses GXCommon,
 DateUtils,
 SysUtils,
 Rtti,
-System.Generics.Collections,
+Generics.Collections,
 Gurux.DLMS.ObjectType,
 Gurux.DLMS.DataType,
 Gurux.DLMS.GXDLMSObject,
@@ -48,7 +43,8 @@ Gurux.DLMS.GXDate,
 Gurux.DLMS.GXTime,
 Gurux.DLMS.DateTimeSkips,
 GXByteBuffer,
-Gurux.DLMS.Enums.DateTimeExtraInfo;
+Gurux.DLMS.Enums.DateTimeExtraInfo,
+  Gurux.DLMS.Compatibility;
 
 type
 TGXDLMSActionSchedule = class(TGXDLMSObject)
@@ -60,7 +56,7 @@ TGXDLMSActionSchedule = class(TGXDLMSObject)
   destructor Destroy;override;
   constructor Create; overload;
   constructor Create(ln: string); overload;
-  constructor Create(ln: string; sn: System.UInt16); overload;
+  constructor Create(ln: string; sn: UInt16); overload;
 
   property ExecutedScriptLogicalName: string read FExecutedScriptLogicalName write FExecutedScriptLogicalName;
 
@@ -83,6 +79,11 @@ end;
 
 implementation
 
+type
+  // Named specialization for checked TValue boxing.
+  TGXActionScheduleBoxed1 = TObjectList<TGXDateTime>;
+
+
 constructor TGXDLMSActionSchedule.Create;
 begin
   Create('', 0);
@@ -93,7 +94,7 @@ begin
   Create(ln, 0);
 end;
 
-constructor TGXDLMSActionSchedule.Create(ln: string; sn: System.UInt16);
+constructor TGXDLMSActionSchedule.Create(ln: string; sn: UInt16);
 begin
   inherited Create(TObjectType.otActionSchedule, ln, 0);
   FExecutionTime := TObjectList<TGXDateTime>.Create;
@@ -109,7 +110,7 @@ function TGXDLMSActionSchedule.GetValues() : TArray<TValue>;
 begin
   Result := TArray<TValue>.Create(FLogicalName,
         FExecutedScriptLogicalName + ' ' + FExecutedScriptSelector.ToString,
-        Integer(FType), TValue.From(FExecutionTime));
+        Integer(FType), TValue.From<TGXActionScheduleBoxed1>(FExecutionTime));
 end;
 
 function TGXDLMSActionSchedule.GetAttributeIndexToRead(All: Boolean): TArray<Integer>;
@@ -165,17 +166,17 @@ var
 begin
   if (e.Index = 1) then
   begin
-    Result := TValue.From(TGXDLMSObject.GetLogicalName(FLogicalName));
+    Result := TValue.From<TBytes>(TGXDLMSObject.GetLogicalName(FLogicalName));
   end
   else if e.Index = 2 Then
   begin
     stream := TGXByteBuffer.Create();
     try
-      stream.Add(Integer(TDataType.dtStructure));
-      stream.Add(2);
-      TGXCommon.SetData(stream, TDataType.dtOctetString, TValue.From(TGXCommon.LogicalNameToBytes(ExecutedScriptLogicalName)));
+      stream.SetUInt8(Integer(TDataType.dtStructure));
+      stream.SetUInt8(2);
+      TGXCommon.SetData(stream, TDataType.dtOctetString, TValue.From<TBytes>(TGXCommon.GetLogicalName(ExecutedScriptLogicalName)));
       TGXCommon.SetData(stream, TDataType.dtUInt16, ExecutedScriptSelector);
-      Result := TValue.From(stream.ToArray());
+      Result := TValue.From<TBytes>(stream.ToArray());
     finally
       stream.Free;
     end;
@@ -188,7 +189,7 @@ begin
   begin
     stream := TGXByteBuffer.Create();
     try
-      stream.Add(Integer(TDataType.dtArray));
+      stream.SetUInt8(Integer(TDataType.dtArray));
       if ExecutionTime = Nil Then
       begin
         TGXCommon.SetObjectCount(0, stream);
@@ -198,8 +199,8 @@ begin
         TGXCommon.SetObjectCount(FExecutionTime.Count, stream);
         for it in ExecutionTime do
         begin
-          stream.Add(Integer(TDataType.dtStructure));
-          stream.Add(2); //Count
+          stream.SetUInt8(Integer(TDataType.dtStructure));
+          stream.SetUInt8(2); //Count
           tmp := TGXTime.Create(it);
           try
             TGXCommon.SetData(stream, TDataType.dtOctetString, tmp); //Time
@@ -214,7 +215,7 @@ begin
           end;
         end
       end;
-      Result := TValue.From(stream.ToArray());
+      Result := TValue.From<TBytes>(stream.ToArray());
     finally
       stream.Free;
     end;
@@ -236,7 +237,7 @@ begin
   else if e.Index = 2 Then
   begin
     FExecutedScriptLogicalName := TGXCommon.ToLogicalName(e.Value.GetArrayElement(0));
-    FExecutedScriptSelector := e.Value.GetArrayElement(1).AsType<TValue>.AsInteger;
+    FExecutedScriptSelector := e.Value.GetArrayElement(1).AsType<TValue>().AsInteger;
   end
   else if e.Index = 3 Then
   begin
@@ -247,10 +248,10 @@ begin
     FExecutionTime.Clear;
     if Not e.Value.isEmpty Then
     begin
-      for it in e.Value.AsType<TArray<TValue>> do
+      for it in e.Value.AsType<TGXValueArray>() do
       begin
-        tm := TGXCommon.ChangeType(it.GetArrayElement(0).AsType<TValue>.AsType<TBytes>, TDataType.dtTime).AsType<TGXDateTime>;
-        date := TGXCommon.ChangeType(it.GetArrayElement(1).AsType<TValue>.AsType<TBytes>, TDataType.dtDate).AsType<TGXDateTime>;
+        tm := TGXCommon.ChangeType(it.GetArrayElement(0).AsType<TValue>().AsType<TBytes>(), TDataType.dtTime).AsType<TGXDateTime>();
+        date := TGXCommon.ChangeType(it.GetArrayElement(1).AsType<TValue>().AsType<TBytes>(), TDataType.dtDate).AsType<TGXDateTime>();
         if Not date.Skip.Contains(TDateTimeSkips.dkYear) Then
         begin
           DecodeDate(date.Time, Y, M, D);

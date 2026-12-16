@@ -1,44 +1,38 @@
-//
-// --------------------------------------------------------------------------
-//  Gurux Ltd
-//
-//
-//
-// Filename:        $HeadURL$
-//
-// Version:         $Revision$,
-//                  $Date$
-//                  $Author$
-//
-// Copyright (c) Gurux Ltd
-//
-//---------------------------------------------------------------------------
-//
-//  DESCRIPTION
-//
-// This file is a part of Gurux Device Framework.
-//
-// Gurux Device Framework is Open Source software; you can redistribute it
-// and/or modify it under the terms of the GNU General Public License
-// as published by the Free Software Foundation; version 2 of the License.
-// Gurux Device Framework is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-// See the GNU General Public License for more details.
-//
-// This code is licensed under the GNU General Public License v2.
-// Full text may be retrieved at http://www.gnu.org/licenses/gpl-2.0.txt
-//---------------------------------------------------------------------------
+{ --------------------------------------------------------------------------
+  Gurux Ltd
+
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
 
 unit Gurux.DLMS.Objects.GXDLMSCharge;
 
 interface
 
-uses
-GXCommon,
+uses GXCommon,
 SysUtils,
 Rtti,
-System.Generics.Collections,
+Generics.Collections,
 Gurux.DLMS.ObjectType,
 Gurux.DLMS.DataType,
 Gurux.DLMS.GXDLMSObject,
@@ -47,7 +41,8 @@ Gurux.DLMS.GXUnitCharge,
 Gurux.DLMS.GXDateTime,
 GXByteBuffer,
 Gurux.DLMS.GXBitString,
-Gurux.DLMS.GXChargeTable;
+Gurux.DLMS.GXChargeTable,
+  Gurux.DLMS.Compatibility;
 
 type
 
@@ -97,7 +92,7 @@ private
 
     constructor Create; overload;
     constructor Create(ln: string); overload;
-    constructor Create(ln: string; sn: System.UInt16); overload;
+    constructor Create(ln: string; sn: UInt16); overload;
     destructor Destroy; override;
 
   {
@@ -198,9 +193,10 @@ begin
   Create(ln, 0);
 end;
 
-constructor TGXDLMSCharge.Create(ln: string; sn: System.UInt16);
+constructor TGXDLMSCharge.Create(ln: string; sn: UInt16);
 begin
   inherited Create(TObjectType.otCharge, ln, sn);
+  FLastCollectionTime:=TGXDateTime.Create(TGXDateTime.MinDateTime);
   FUnitChargeActive := TGXUnitCharge.Create();
   FUnitChargePassive := TGXUnitCharge.Create();
 end;
@@ -308,7 +304,7 @@ begin
   7: Result := TDataType.dtOctetString;
   8: Result := TDataType.dtUInt32;
   9: Result := TDataType.dtBitString;
-  10: Result := TDataType.dtOctetString;
+  10: Result := TDataType.dtDateTime;
   11: Result := TDataType.dtInt32;
   12: Result := TDataType.dtInt32;
   13: Result := TDataType.dtUInt16;
@@ -320,7 +316,7 @@ end;
 function TGXDLMSCharge.GetValue(e: TValueEventArgs): TValue;
 begin
  case e.Index of
-  1: Result := TValue.From(TGXDLMSObject.GetLogicalName(FLogicalName));
+  1: Result := TValue.From<TBytes>(TGXDLMSObject.GetLogicalName(FLogicalName));
   2: Result := FTotalAmountPaid;
   3: Result := Integer(FChargeType);
   4: Result := FPriority;
@@ -354,14 +350,14 @@ begin
         FUnitChargeActivationTime := TGXDateTime.Create(TGXDateTime.MinDateTime)
       else
       begin
-        if e.Value.IsType<TBytes> Then
-          e.Value := TGXCommon.ChangeType(e.Value.AsType<TBytes>, TDataType.dtDateTime);
+        if (e.Value.IsType<TBytes>()) Then
+          e.Value := TGXCommon.ChangeType(e.Value.AsType<TBytes>(), TDataType.dtDateTime);
 
-        FUnitChargeActivationTime := e.Value.AsType<TGXDateTime>;
+        FUnitChargeActivationTime := e.Value.AsType<TGXDateTime>();
       end;
     end;
     8: FPeriod := e.Value.AsInteger;
-    9: FChargeConfiguration := TChargeConfiguration(e.Value.AsType<TGXBitString>.AsInteger);
+    9: FChargeConfiguration := TChargeConfiguration(e.Value.AsType<TGXBitString>().AsInteger);
     10:
     begin
       FreeAndNil(FLastCollectionTime);
@@ -369,10 +365,10 @@ begin
         FLastCollectionTime := TGXDateTime.Create(TGXDateTime.MinDateTime)
       else
       begin
-        if e.Value.IsType<TBytes> Then
-          e.Value := TGXCommon.ChangeType(e.Value.AsType<TBytes>, TDataType.dtDateTime);
+        if (e.Value.IsType<TBytes>()) Then
+          e.Value := TGXCommon.ChangeType(e.Value.AsType<TBytes>(), TDataType.dtDateTime);
 
-        FLastCollectionTime := e.Value.AsType<TGXDateTime>;
+        FLastCollectionTime := e.Value.AsType<TGXDateTime>();
       end;
     end;
     11:FLastCollectionAmount := e.Value.AsInteger;
@@ -397,25 +393,25 @@ var
   tmp: TArray<TValue>;
   tmp2: TArray<TValue>;
 begin
-  tmp := e.Value.AsType<TArray<TValue>>;
-  tmp2 := tmp[0].AsType<TArray<TValue>>;
-  charge.ChargePerUnitScaling.CommodityScale := tmp2[0].AsType<TValue>.AsInteger;
-  charge.ChargePerUnitScaling.PriceScale := tmp2[1].AsType<TValue>.AsInteger;
-  tmp2 := tmp[1].AsType<TArray<TValue>>;
-  ot := TObjectType(tmp2[0].AsType<TValue>.AsInteger);
+  tmp := e.Value.AsType<TGXValueArray>();
+  tmp2 := tmp[0].AsType<TGXValueArray>();
+  charge.ChargePerUnitScaling.CommodityScale := tmp2[0].AsType<TValue>().AsInteger;
+  charge.ChargePerUnitScaling.PriceScale := tmp2[1].AsType<TValue>().AsInteger;
+  tmp2 := tmp[1].AsType<TGXValueArray>();
+  ot := TObjectType(tmp2[0].AsType<TValue>().AsInteger);
   ln := TGXCommon.ToLogicalName(tmp2[1]);
   charge.Commodity.Target := e.settings.Objects.FindByLN(ot, ln);
-  charge.Commodity.Index := tmp2[2].AsType<TValue>.AsInteger;
+  charge.Commodity.Index := tmp2[2].AsType<TValue>().AsInteger;
   charge.ChargeTables.Clear();
   if Length(tmp) > 2 then
   begin
-    tmp2 := tmp[2].AsType<TArray<TValue>>;
+    tmp2 := tmp[2].AsType<TGXValueArray>();
     for it in tmp2 do
     begin
       item := TGXChargeTable.Create();
       try
-        item.Index := TEncoding.ASCII.GetString(it.AsType<TArray<TValue>>[0].AsType<TBytes>);
-        item.ChargePerUnit := it.AsType<TArray<TValue>>[1].AsInteger;
+        item.Index := TEncoding.ASCII.GetString(it.AsType<TGXValueArray>()[0].AsType<TBytes>());
+        item.ChargePerUnit := it.AsType<TGXValueArray>()[1].AsInteger;
       except
         item.Free;
         raise;
@@ -456,7 +452,7 @@ begin
     else
     begin
         TGXCommon.SetData(bb, TDataType.dtUInt16, Integer(charge.Commodity.Target.ObjectType));
-        TGXCommon.SetData(bb, TDataType.dtOctetString, TValue.From(TGXDLMSObject.GetLogicalName(charge.Commodity.Target.LogicalName)));
+        TGXCommon.SetData(bb, TDataType.dtOctetString, TValue.From<TBytes>(TGXDLMSObject.GetLogicalName(charge.Commodity.Target.LogicalName)));
         TGXCommon.SetData(bb, TDataType.dtInt8, charge.Commodity.Index);
     end;
     bb.SetUInt8(Integer(TDataType.dtArray));
@@ -468,7 +464,7 @@ begin
       TGXCommon.SetData(bb, TDataType.dtOctetString, it.Index);
       TGXCommon.SetData(bb, TDataType.dtInt16, it.ChargePerUnit);
     end;
-    Result := TValue.From(bb.ToArray());
+    Result := TValue.From<TBytes>(bb.ToArray());
   finally
     freeAndNil(bb);
   end;

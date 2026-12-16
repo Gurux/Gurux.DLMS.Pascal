@@ -1,3 +1,30 @@
+{ --------------------------------------------------------------------------
+  Gurux Ltd
+
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
+
 package GuruxDLMS;
 
 {$R *.res}
@@ -36,6 +63,7 @@ requires
   IndyCore;
 
 contains
+  Gurux.DLMS.Compatibility in 'Gurux.DLMS.Compatibility.pas',
   Gurux.DLMS.AccessMode in 'Gurux.DLMS.AccessMode.pas',
   Gurux.DLMS.ActionType in 'Gurux.DLMS.ActionType.pas',
   Gurux.DLMS.AssociationResult in 'Gurux.DLMS.AssociationResult.pas',
@@ -144,6 +172,7 @@ contains
   Gurux.GXMD5 in 'Gurux.GXMD5.pas',
   Gurux.GXSha1 in 'Gurux.GXSha1.pas',
   Gurux.GXSha256 in 'Gurux.GXSha256.pas',
+  Gurux.DLMS.GXX509Certificate in 'Gurux.DLMS.GXX509Certificate.pas',
   GXCmdParameter in 'GXCmdParameter.pas',
   Gurux.DLMS.Secure.GXDLMSSecureClient in 'Gurux.DLMS.Secure.GXDLMSSecureClient.pas',
   Gurux.DLMS.SerialnumberCounter in 'Gurux.DLMS.SerialnumberCounter.pas',
@@ -175,6 +204,9 @@ contains
   TranslatorOutputType in 'TranslatorOutputType.pas',
   TranslatorGeneralTags in 'TranslatorGeneralTags.pas',
   Gurux.DLMS.GXDLMSTranslator in 'Gurux.DLMS.GXDLMSTranslator.pas',
+  Gurux.DLMS.GXDLMSTranslatorMessage in 'Gurux.DLMS.GXDLMSTranslatorMessage.pas',
+  Gurux.DLMS.Ecc in 'Gurux.DLMS.Ecc.pas',
+  Gurux.DLMS.Standard in 'Gurux.DLMS.Standard.pas',
   ReleaseRequestReason in 'ReleaseRequestReason.pas',
   ReleaseResponseReason in 'ReleaseResponseReason.pas',
   Gurux.DLMS.ActionResponseType in 'Gurux.DLMS.ActionResponseType.pas',
@@ -289,8 +321,66 @@ contains
   Gurux.DLMS.Objects.GXCoapBtCounter in 'Objects\Gurux.DLMS.Objects.GXCoapBtCounter.pas',
   Gurux.DLMS.Objects.GXCoapCaptureTime in 'Objects\Gurux.DLMS.Objects.GXCoapCaptureTime.pas',
   Gurux.DLMS.Objects.GXDLMSCoAPSetup in 'Objects\Gurux.DLMS.Objects.GXDLMSCoAPSetup.pas',
-  Gurux.DLMS.Objects.Enums.TransportMode in 'Objects\Enums\Gurux.DLMS.Objects.Enums.TransportMode.pas';
+  Gurux.DLMS.Objects.Enums.TransportMode in 'Objects\Enums\Gurux.DLMS.Objects.Enums.TransportMode.pas',
+  Gurux.DLMS.Objects.GXCosemValue in 'Objects\Gurux.DLMS.Objects.GXCosemValue.pas',
+  Gurux.DLMS.Objects.GXDLMSArbitrator in 'Objects\Gurux.DLMS.Objects.GXDLMSArbitrator.pas',
+  Gurux.DLMS.Objects.GXDLMSArrayManager in 'Objects\Gurux.DLMS.Objects.GXDLMSArrayManager.pas',
+  Gurux.DLMS.Objects.GXDLMSAttestation in 'Objects\Gurux.DLMS.Objects.GXDLMSAttestation.pas',
+  Gurux.DLMS.Objects.GXDLMSCommunicationPortProtection in 'Objects\Gurux.DLMS.Objects.GXDLMSCommunicationPortProtection.pas',
+  Gurux.DLMS.Objects.GXDLMSDataProtection in 'Objects\Gurux.DLMS.Objects.GXDLMSDataProtection.pas',
+  Gurux.DLMS.Objects.GXDLMSFunctionControl in 'Objects\Gurux.DLMS.Objects.GXDLMSFunctionControl.pas',
+  Gurux.DLMS.Objects.GXDLMSG3Plc6LoWPan in 'Objects\Gurux.DLMS.Objects.GXDLMSG3Plc6LoWPan.pas',
+  Gurux.DLMS.Objects.GXDLMSG3PlcHybrid6LoWPANAdaptationLayerSetup in 'Objects\Gurux.DLMS.Objects.GXDLMSG3PlcHybrid6LoWPANAdaptationLayerSetup.pas',
+  Gurux.DLMS.Objects.GXDLMSG3PlcHybridRfMacLayerCounters in 'Objects\Gurux.DLMS.Objects.GXDLMSG3PlcHybridRfMacLayerCounters.pas',
+  Gurux.DLMS.Objects.GXDLMSG3PlcHybridRfMacSetup in 'Objects\Gurux.DLMS.Objects.GXDLMSG3PlcHybridRfMacSetup.pas',
+  Gurux.DLMS.Objects.GXDLMSG3PlcMacLayerCounters in 'Objects\Gurux.DLMS.Objects.GXDLMSG3PlcMacLayerCounters.pas',
+  Gurux.DLMS.Objects.GXDLMSG3PlcMacSetup in 'Objects\Gurux.DLMS.Objects.GXDLMSG3PlcMacSetup.pas',
+  Gurux.DLMS.Objects.GXDLMSHsplcCpasSetup in 'Objects\Gurux.DLMS.Objects.GXDLMSHsplcCpasSetup.pas',
+  Gurux.DLMS.Objects.GXDLMSHsplcHdlcSsasSetup in 'Objects\Gurux.DLMS.Objects.GXDLMSHsplcHdlcSsasSetup.pas',
+  Gurux.DLMS.Objects.GXDLMSHsplcIpSsasSetup in 'Objects\Gurux.DLMS.Objects.GXDLMSHsplcIpSsasSetup.pas',
+  Gurux.DLMS.Objects.GXDLMSHsplcMacSetup in 'Objects\Gurux.DLMS.Objects.GXDLMSHsplcMacSetup.pas',
+  Gurux.DLMS.Objects.GXDLMSIec61334432LlcSetup in 'Objects\Gurux.DLMS.Objects.GXDLMSIec61334432LlcSetup.pas',
+  Gurux.DLMS.Objects.GXDLMSIEC6205541Attributes in 'Objects\Gurux.DLMS.Objects.GXDLMSIEC6205541Attributes.pas',
+  Gurux.DLMS.Objects.GXDLMSIec8802LlcType1Setup in 'Objects\Gurux.DLMS.Objects.GXDLMSIec8802LlcType1Setup.pas',
+  Gurux.DLMS.Objects.GXDLMSIec8802LlcType2Setup in 'Objects\Gurux.DLMS.Objects.GXDLMSIec8802LlcType2Setup.pas',
+  Gurux.DLMS.Objects.GXDLMSIec8802LlcType3Setup in 'Objects\Gurux.DLMS.Objects.GXDLMSIec8802LlcType3Setup.pas',
+  Gurux.DLMS.Objects.GXDLMSIsoIec14908Diagnostic in 'Objects\Gurux.DLMS.Objects.GXDLMSIsoIec14908Diagnostic.pas',
+  Gurux.DLMS.Objects.GXDLMSIsoIec14908Identification in 'Objects\Gurux.DLMS.Objects.GXDLMSIsoIec14908Identification.pas',
+  Gurux.DLMS.Objects.GXDLMSIsoIec14908ProtocolSetup in 'Objects\Gurux.DLMS.Objects.GXDLMSIsoIec14908ProtocolSetup.pas',
+  Gurux.DLMS.Objects.GXDLMSIsoIec14908Status in 'Objects\Gurux.DLMS.Objects.GXDLMSIsoIec14908Status.pas',
+  Gurux.DLMS.Objects.GXDLMSLoRaWanDiagnostic in 'Objects\Gurux.DLMS.Objects.GXDLMSLoRaWanDiagnostic.pas',
+  Gurux.DLMS.Objects.GXDLMSLoRaWanSetup in 'Objects\Gurux.DLMS.Objects.GXDLMSLoRaWanSetup.pas',
+  Gurux.DLMS.Objects.GXDLMSLteMonitoring in 'Objects\Gurux.DLMS.Objects.GXDLMSLteMonitoring.pas',
+  Gurux.DLMS.Objects.GXDLMSMBusDiagnostic in 'Objects\Gurux.DLMS.Objects.GXDLMSMBusDiagnostic.pas',
+  Gurux.DLMS.Objects.GXDLMSMBusPortSetup in 'Objects\Gurux.DLMS.Objects.GXDLMSMBusPortSetup.pas',
+  Gurux.DLMS.Objects.GXDLMSMeasurementDataMonitoring in 'Objects\Gurux.DLMS.Objects.GXDLMSMeasurementDataMonitoring.pas',
+  Gurux.DLMS.Objects.GXDLMSMplDiagnostic in 'Objects\Gurux.DLMS.Objects.GXDLMSMplDiagnostic.pas',
+  Gurux.DLMS.Objects.GXDLMSNtpSetup in 'Objects\Gurux.DLMS.Objects.GXDLMSNtpSetup.pas',
+  Gurux.DLMS.Objects.GXDLMSRegisterTable in 'Objects\Gurux.DLMS.Objects.GXDLMSRegisterTable.pas',
+  Gurux.DLMS.Objects.GXDLMSRplDiagnostic in 'Objects\Gurux.DLMS.Objects.GXDLMSRplDiagnostic.pas',
+  Gurux.DLMS.Objects.GXDLMSSchcLpwanDiagnostic in 'Objects\Gurux.DLMS.Objects.GXDLMSSchcLpwanDiagnostic.pas',
+  Gurux.DLMS.Objects.GXDLMSSchcLpwanSetup in 'Objects\Gurux.DLMS.Objects.GXDLMSSchcLpwanSetup.pas',
+  Gurux.DLMS.Objects.GXDLMSSensorManager in 'Objects\Gurux.DLMS.Objects.GXDLMSSensorManager.pas',
+  Gurux.DLMS.Objects.GXDLMSSFSKActiveInitiator in 'Objects\Gurux.DLMS.Objects.GXDLMSSFSKActiveInitiator.pas',
+  Gurux.DLMS.Objects.GXDLMSSFSKMacCounters in 'Objects\Gurux.DLMS.Objects.GXDLMSSFSKMacCounters.pas',
+  Gurux.DLMS.Objects.GXDLMSSFSKMacSynchronizationTimeouts in 'Objects\Gurux.DLMS.Objects.GXDLMSSFSKMacSynchronizationTimeouts.pas',
+  Gurux.DLMS.Objects.GXDLMSSFSKPhyMacSetUp in 'Objects\Gurux.DLMS.Objects.GXDLMSSFSKPhyMacSetUp.pas',
+  Gurux.DLMS.Objects.GXDLMSSFSKReportingSystemList in 'Objects\Gurux.DLMS.Objects.GXDLMSSFSKReportingSystemList.pas',
+  Gurux.DLMS.Objects.GXDLMSSmtpSetup in 'Objects\Gurux.DLMS.Objects.GXDLMSSmtpSetup.pas',
+  Gurux.DLMS.Objects.GXDLMSStatusMapping in 'Objects\Gurux.DLMS.Objects.GXDLMSStatusMapping.pas',
+  Gurux.DLMS.Objects.GXDLMSWirelessModeQchannel in 'Objects\Gurux.DLMS.Objects.GXDLMSWirelessModeQchannel.pas',
+  Gurux.DLMS.Objects.GXDLMSWiSunDiagnostic in 'Objects\Gurux.DLMS.Objects.GXDLMSWiSunDiagnostic.pas',
+  Gurux.DLMS.Objects.GXDLMSWiSunSetup in 'Objects\Gurux.DLMS.Objects.GXDLMSWiSunSetup.pas',
+  Gurux.DLMS.Objects.GXDLMSZigBeeNetworkControl in 'Objects\Gurux.DLMS.Objects.GXDLMSZigBeeNetworkControl.pas',
+  Gurux.DLMS.Objects.GXDLMSZigBeeSasApsFragmentation in 'Objects\Gurux.DLMS.Objects.GXDLMSZigBeeSasApsFragmentation.pas',
+  Gurux.DLMS.Objects.GXDLMSZigBeeSasJoin in 'Objects\Gurux.DLMS.Objects.GXDLMSZigBeeSasJoin.pas',
+  Gurux.DLMS.Objects.GXDLMSZigBeeSasStartup in 'Objects\Gurux.DLMS.Objects.GXDLMSZigBeeSasStartup.pas',
+  Gurux.DLMS.Objects.GXDLMSZigBeeTunnelSetup in 'Objects\Gurux.DLMS.Objects.GXDLMSZigBeeTunnelSetup.pas',
+  Gurux.DLMS.Objects.GXDLMSTariffPlan in 'Objects\Gurux.DLMS.Objects.GXDLMSTariffPlan.pas',
+  Gurux.DLMS.KeyWrap in 'Gurux.DLMS.KeyWrap.pas',
+  Gurux.DLMS.Random in 'Gurux.DLMS.Random.pas',
+  Gurux.DLMS.Storage in 'Gurux.DLMS.Storage.pas',
+  Gurux.DLMS.ImageStorage in 'Gurux.DLMS.ImageStorage.pas',
+  Gurux.DLMS.Meter in 'Gurux.DLMS.Meter.pas';
 
 end.
-
-

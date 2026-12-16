@@ -1,43 +1,39 @@
-//
-// --------------------------------------------------------------------------
-//  Gurux Ltd
-//
-//
-//
-// Filename:        $HeadURL$
-//
-// Version:         $Revision$,
-//                  $Date$
-//                  $Author$
-//
-// Copyright (c) Gurux Ltd
-//
-//---------------------------------------------------------------------------
-//
-//  DESCRIPTION
-//
-// This file is a part of Gurux Device Framework.
-//
-// Gurux Device Framework is Open Source software; you can redistribute it
-// and/or modify it under the terms of the GNU General Public License
-// as published by the Free Software Foundation; version 2 of the License.
-// Gurux Device Framework is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-// See the GNU General Public License for more details.
-//
-// This code is licensed under the GNU General Public License v2.
-// Full text may be retrieved at http://www.gnu.org/licenses/gpl-2.0.txt
-//---------------------------------------------------------------------------
+{ --------------------------------------------------------------------------
+  Gurux Ltd
+
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
 
 unit Gurux.DLMS.Objects.GXDLMSAutoConnect;
 
 interface
 
-uses GXCommon, SysUtils, Rtti, System.Generics.Collections,
+uses GXCommon, SysUtils, Rtti, Generics.Collections,
 Gurux.DLMS.ObjectType, Gurux.DLMS.DataType, Gurux.DLMS.GXDLMSObject,
 Gurux.DLMS.GXDateTime, Gurux.DLMS.AutoConnectMode, GXByteBuffer,
-Gurux.DLMS.IGXDLMSClient;
+Gurux.DLMS.IGXDLMSClient,
+  Gurux.DLMS.Compatibility;
 
 type
 TGXDLMSAutoConnect = class(TGXDLMSObject)
@@ -49,7 +45,7 @@ TGXDLMSAutoConnect = class(TGXDLMSObject)
   destructor Destroy; override;
   constructor Create; overload;
   constructor Create(ln: string); overload;
-  constructor Create(ln: string; sn: System.UInt16); overload;
+  constructor Create(ln: string; sn: UInt16); overload;
 
   /// Defines the mode controlling the auto dial functionality concerning the
   /// timing, the message type to be sent and the infrastructure to be used.
@@ -86,6 +82,16 @@ end;
 
 implementation
 
+type
+  // Named specialization for checked TValue boxing.
+  TGXAutoConnectBoxed1 = TArray<string>;
+
+
+type
+  // Named specialization for Delphi/FPC constructor compatibility.
+  TGXAutoConnectCollection1 = TList<TPair<TGXDateTime, TGXDateTime>>;
+
+
 constructor TGXDLMSAutoConnect.Create;
 begin
   Create('0.0.2.1.0.255', 0);
@@ -96,10 +102,10 @@ begin
   Create(ln, 0);
 end;
 
-constructor TGXDLMSAutoConnect.Create(ln: string; sn: System.UInt16);
+constructor TGXDLMSAutoConnect.Create(ln: string; sn: UInt16);
 begin
   inherited Create(TObjectType.otAutoConnect, ln, 0);
-  FCallingWindow := TList<TPair<TGXDateTime, TGXDateTime>>.Create();
+  FCallingWindow := TGXAutoConnectCollection1.Create();
   FVersion := 2;
 end;
 
@@ -129,7 +135,7 @@ end;
 function TGXDLMSAutoConnect.GetValues() : TArray<TValue>;
 begin
   Result := TArray<TValue>.Create(FLogicalName, Integer(FMode), FRepetitions,
-            FRepetitionDelay, FCallingWindow, TValue.From(FDestinations));
+            FRepetitionDelay, FCallingWindow, TValue.From<TGXAutoConnectBoxed1>(FDestinations));
 end;
 
 function TGXDLMSAutoConnect.GetAttributeIndexToRead(All: Boolean): TArray<Integer>;
@@ -216,7 +222,7 @@ var
 begin
   if e.Index = 1 then
   begin
-    Result := TValue.From(TGXDLMSObject.GetLogicalName(FLogicalName));
+    Result := TValue.From<TBytes>(TGXDLMSObject.GetLogicalName(FLogicalName));
   end
   else if e.Index = 2 Then
   begin
@@ -234,17 +240,17 @@ begin
   begin
     data := TGXByteBuffer.Create();
     try
-      data.Add(Integer(TDataType.dtArray));
+      data.SetUInt8(Integer(TDataType.dtArray));
       //Add count
       TGXCommon.SetObjectCount(CallingWindow.Count, data);
       for it in CallingWindow do
       begin
-        data.Add(Integer(TDataType.dtStructure));
-        data.Add(2); //Count
+        data.SetUInt8(Integer(TDataType.dtStructure));
+        data.SetUInt8(2); //Count
         TGXCommon.SetData(data, TDataType.dtOctetString, it.Key); //start_time
         TGXCommon.SetData(data, TDataType.dtOctetString, it.Value); //end_time
       end;
-      Result := TValue.From(data.ToArray());
+      Result := TValue.From<TBytes>(data.ToArray());
     finally
       data.Free;
     end;
@@ -253,7 +259,7 @@ begin
   begin
     data := TGXByteBuffer.Create();
     try
-      data.Add(Integer(TDataType.dtArray));
+      data.SetUInt8(Integer(TDataType.dtArray));
       if FDestinations = Nil Then
       begin
         //Add count
@@ -264,9 +270,9 @@ begin
         //Add count
         TGXCommon.SetObjectCount(Length(Destinations), data);
         for str in Destinations do
-            TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From(TGXCommon.GetBytes(str))); //destination
+            TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From<TBytes>(TGXCommon.GetBytes(str))); //destination
       end;
-      Result := TValue.From(data.ToArray());
+      Result := TValue.From<TBytes>(data.ToArray());
     finally
       data.Free;
     end;
@@ -302,10 +308,10 @@ begin
     FCallingWindow.Clear();
     if Not e.Value.IsEmpty Then
     begin
-      for item in e.Value.AsType<TArray<TValue>> do
+      for item in e.Value.AsType<TGXValueArray>() do
       begin
-        start1 := TGXCommon.ChangeType(item.GetArrayElement(0).AsType<TValue>.AsType<TBytes>, TDataType.dtDateTime).AsType<TGXDateTime>;
-        end1 := TGXCommon.ChangeType(item.GetArrayElement(1).AsType<TValue>.AsType<TBytes>, TDataType.dtDateTime).AsType<TGXDateTime>;
+        start1 := TGXCommon.ChangeType(item.GetArrayElement(0).AsType<TValue>().AsType<TBytes>(), TDataType.dtDateTime).AsType<TGXDateTime>();
+        end1 := TGXCommon.ChangeType(item.GetArrayElement(1).AsType<TValue>().AsType<TBytes>(), TDataType.dtDateTime).AsType<TGXDateTime>();
         FCallingWindow.Add(TPair<TGXDateTime, TGXDateTime>.Create(start1, end1));
       end
     end;
@@ -317,8 +323,8 @@ begin
     begin
       items := TList<string>.Create;
       try
-        for item in e.Value.AsType<TArray<TValue>> do
-          items.Add(TGXCommon.ChangeType(item.AsType<TBytes>, TDataType.dtString).ToString());
+        for item in e.Value.AsType<TGXValueArray>() do
+          items.Add(TGXCommon.ChangeType(item.AsType<TBytes>(), TDataType.dtString).ToString());
 
         FDestinations := items.ToArray();
       finally

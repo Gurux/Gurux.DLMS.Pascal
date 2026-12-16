@@ -1,40 +1,36 @@
-//
-// --------------------------------------------------------------------------
-//  Gurux Ltd
-//
-//
-//
-// Filename:    $HeadURL$
-//
-// Version:     $Revision$,
-//          $Date$
-//          $Author$
-//
-// Copyright (c) Gurux Ltd
-//
-//---------------------------------------------------------------------------
-//
-//  DESCRIPTION
-//
-// This file is a part of Gurux Device Framework.
-//
-// Gurux Device Framework is Open Source software; you can redistribute it
-// and/or modify it under the terms of the GNU General Public License
-// as published by the Free Software Foundation; version 2 of the License.
-// Gurux Device Framework is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-// See the GNU General Public License for more details.
-//
-// This code is licensed under the GNU General Public License v2.
-// Full text may be retrieved at http://www.gnu.org/licenses/gpl-2.0.txt
-//---------------------------------------------------------------------------
+{ --------------------------------------------------------------------------
+  Gurux Ltd
+
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
 
 unit Gurux.DLMS.GXDLMSTranslatorStructure;
 
 interface
 uses SysUtils, Rtti, Generics.Collections, TranslatorOutputType,
-Gurux.DLMS.DataType, Gurux.DLMS.Command;
+Gurux.DLMS.DataType, Gurux.DLMS.Command,
+  Gurux.DLMS.Compatibility;
 
 type
 TGXDLMSTranslatorStructure = class
@@ -45,11 +41,13 @@ TGXDLMSTranslatorStructure = class
   FIgnoreSpaces: BOOLEAN;
   FShowNumericsAsHex: BOOLEAN;
   FOffset : WORD;
+  FCommentLevel: Integer;
   sb: string;
   tags: TDictionary<LONGWORD, string>;
 
   // Append spaces.
   procedure AppendSpaces();
+  procedure AppendEscapedLine(const tag, name, value: string);
   procedure AppendLine(str: string);overload;
   function GetTag(tag: LONGWORD): string;
   procedure AppendLine(tag: string; name: string; value: TValue);overload;
@@ -59,6 +57,9 @@ TGXDLMSTranslatorStructure = class
   procedure AppendLine(tag: string; name: string; value: string);overload;
 
 public
+  /// Appends a Unicode value using XML character references, preserving characters
+  /// outside the active ANSI code page on Free Pascal and escaping XML delimiters.
+  procedure AppendUnicodeLine(tag: LongWord; const value: UnicodeString);
   //Translator output type.
   property OutputType: TTranslatorOutputType read FOutputType write FOutputType;
   //Omit name space.
@@ -128,12 +129,20 @@ public
   // Convert integer to string.
   function IntegerToHex(value: UInt32): string; overload;
 
+  /// Formats a signed 64-bit value without truncation; hexadecimal uses the requested width.
+  function IntegerToHex(value: Int64; decimals: Word; forceHex: Boolean = False): string; overload;
+  /// Formats an unsigned 64-bit value without truncation.
+  function IntegerToHex(value: UInt64; decimals: Word; forceHex: Boolean = False): string; overload;
   function ToString: string; override;
 end;
 
 implementation
 
-uses Gurux.DLMS.GXDLMS;
+uses Gurux.DLMS.GXDLMS, GXByteBuffer;
+
+resourcestring
+  SMissingXMLTag = 'Missing XML tag: ';
+  SInvalidUnicodeSurrogate = 'Invalid Unicode surrogate.';
 
 constructor TGXDLMSTranslatorStructure.Create(tp: TTranslatorOutputType; omitNameSpace: BOOLEAN;
   numericsAshex: BOOLEAN; hex: BOOLEAN; comments: BOOLEAN; list: TDictionary<LONGWORD, string>);
@@ -177,6 +186,8 @@ end;
 
 function TGXDLMSTranslatorStructure.GetTag(tag: LONGWORD): string;
 begin
+  if not tags.ContainsKey(tag) then
+    raise EArgumentException.Create(SMissingXMLTag + IntToHex(tag, 8));
   if (FOutputType = TTranslatorOutputType.SimpleXml) or (FOmitNameSpace) then
   Result := tags[tag]
   else
@@ -194,57 +205,51 @@ begin
 end;
 
 procedure TGXDLMSTranslatorStructure.AppendLine(tag: string; name: string; value: TValue);
+var text: string;
 begin
-  AppendSpaces();
-  sb := sb + '<';
-  sb := sb + tag;
-  if FOutputType = TranslatorOutputType.SimpleXml Then
-  begin
-    sb := sb + ' ';
-    if name = '' Then
-      sb := sb + 'Value'
-    else
-      sb := sb + name;
-    sb := sb + '=\"';
-  end
-  else
-    sb := sb + '>';
-  {
-  if (value is byte)
-    sb := sb + (IntegerToHex((byte)value, 2));
-  else if (value is sbyte)
-    sb := sb + (IntegerToHex((sbyte)value, 2));
-  else if (value is UInt16)
-    sb := sb + (IntegerToHex((UInt16)value, 4));
-  else if (value is Int16)
-    sb := sb + (IntegerToHex((Int16)value, 4));
-  else if (value is UInt32)
-    sb := sb + (IntegerToHex((UInt32)value, 8));
-  else if (value is Int32)
-    sb := sb + (IntegerToHex((Int32)value, 8));
-  else if (value is UInt64)
-    sb := sb + (IntegerToHex((UInt64)value));
-  else if (value is Int64)
-    sb := sb + (IntegerToHex((Int64)value, 16));
-  else if (value is byte[])
-    sb := sb + (GXCommon.ToHex((byte[]) value, true));
-  else if (value is sbyte[])
-    sb := sb + (GXCommon.ToHex((byte[])value, true));
-  else
-    sb := sb + (Convert.ToString(value));
-  }
-  if OutputType = TTranslatorOutputType.SimpleXml Then
-    sb := sb + '"\" />'
-  else
-  begin
-    sb := sb + '</';
-    sb := sb + tag;
-    sb := sb + '>';
-  end;
-  sb := sb + sLineBreak;
+  if value.IsType<Boolean> then
+  begin if value.AsType<Boolean> then text := 'true' else text := 'false'; end
+  else if value.IsType<TBytes> then text := TGXByteBuffer.ToHexString(value.AsType<TBytes>)
+  else text := value.ToString;
+  AppendLine(tag, name, text);
 end;
 
 procedure TGXDLMSTranslatorStructure.AppendLine(tag: string; name: string; value: string);
+begin
+  value := StringReplace(value, '&', '&amp;', [rfReplaceAll]);
+  value := StringReplace(value, '<', '&lt;', [rfReplaceAll]);
+  value := StringReplace(value, '>', '&gt;', [rfReplaceAll]);
+  if OutputType = TTranslatorOutputType.SimpleXml then
+    value := StringReplace(value, '"', '&quot;', [rfReplaceAll]);
+  AppendEscapedLine(tag, name, value);
+end;
+
+procedure TGXDLMSTranslatorStructure.AppendUnicodeLine(tag: LongWord;
+  const value: UnicodeString);
+var encoded: string; code, low: Cardinal; j: Integer;
+begin
+  encoded := ''; j := 1;
+  while j <= Length(value) do
+  begin
+    code := Ord(value[j]); Inc(j);
+    if (code >= $D800) and (code <= $DBFF) then
+    begin
+      if j > Length(value) then raise EArgumentException.Create(SInvalidUnicodeSurrogate);
+      low := Ord(value[j]); Inc(j);
+      if (low < $DC00) or (low > $DFFF) then raise EArgumentException.Create(SInvalidUnicodeSurrogate);
+      code := $10000 + ((code - $D800) shl 10) + low - $DC00;
+    end;
+    if code = 38 then encoded := encoded + '&amp;'
+    else if code = 60 then encoded := encoded + '&lt;'
+    else if code = 62 then encoded := encoded + '&gt;'
+    else if code = 34 then encoded := encoded + '&quot;'
+    else if (code >= 32) and (code < 127) then encoded := encoded + Char(code)
+    else encoded := encoded + '&#' + UIntToStr(code) + ';';
+  end;
+  AppendEscapedLine(GetTag(tag), '', encoded);
+end;
+
+procedure TGXDLMSTranslatorStructure.AppendEscapedLine(const tag, name, value: string);
 begin
   AppendSpaces();
   sb := sb + '<';
@@ -278,10 +283,11 @@ begin
   if FComments Then
   begin
     AppendSpaces();
-    sb := sb + ('<!--');
-    sb := sb + (comment);
+    if FCommentLevel = 0 then sb := sb + '<!--' else sb := sb + '# ';
+    sb := sb + StringReplace(comment, '--', '- -', [rfReplaceAll]);
     sb := sb + sLineBreak;
     FOffset := FOffset + 1;
+    Inc(FCommentLevel);
   end;
 end;
 
@@ -292,8 +298,8 @@ begin
   begin
     FOffset := FOffset - 1;
     AppendSpaces();
-    sb := sb + '-->';
-    sb := sb + sLineBreak;
+    if FCommentLevel > 0 then Dec(FCommentLevel);
+    if FCommentLevel = 0 then sb := sb + '-->' + sLineBreak;
   end;
 end;
 
@@ -304,9 +310,9 @@ begin
   if FComments Then
   begin
     AppendSpaces();
-    sb := sb + '<!--';
-    sb := sb + comment;
-    sb := sb + '-->';
+    if FCommentLevel = 0 then sb := sb + '<!--' else sb := sb + '# ';
+    sb := sb + StringReplace(comment, '--', '- -', [rfReplaceAll]);
+    if FCommentLevel = 0 then sb := sb + '-->';
     sb := sb + sLineBreak;
   end;
 end;
@@ -387,7 +393,7 @@ end;
 
 procedure TGXDLMSTranslatorStructure.AppendEmptyTag(tag: LONGWORD);
 begin
-  AppendEmptyTag(tags[tag]);
+  AppendEmptyTag(GetTag(tag));
 end;
 
 procedure TGXDLMSTranslatorStructure.AppendEmptyTag(tag: string);
@@ -420,15 +426,19 @@ end;
 
 function TGXDLMSTranslatorStructure.IntegerToHex(value: Integer; desimals: WORD; forceHex: BOOLEAN): string;
 begin
-  if FShowNumericsAsHex and (FOutputType = TTranslatorOutputType.SimpleXml) Then
-  Result := IntToHex(value, desimals)
+  if (FShowNumericsAsHex or forceHex) and (FOutputType = TTranslatorOutputType.SimpleXml) Then
+  begin
+    Result := IntToHex(value, desimals);
+    if (value < 0) and (desimals <> 0) then
+      Result := Copy(Result, Length(Result) - desimals + 1, desimals);
+  end
   else
   Result := IntToStr(value);
 end;
 
 function TGXDLMSTranslatorStructure.IntegerToHex(value: UInt32; desimals: WORD; forceHex: BOOLEAN): string;
 begin
-  if FShowNumericsAsHex and (FOutputType = TTranslatorOutputType.SimpleXml) Then
+  if (FShowNumericsAsHex or forceHex) and (FOutputType = TTranslatorOutputType.SimpleXml) Then
   Result := IntToHex(value, desimals)
   else
   Result := IntToStr(value);
@@ -441,6 +451,20 @@ begin
   Result := IntToHex(value, 16)
   else
   Result := IntToStr(value);
+end;
+
+function TGXDLMSTranslatorStructure.IntegerToHex(value: Int64; decimals: Word; forceHex: Boolean): string;
+begin
+  if (FShowNumericsAsHex or forceHex) and (FOutputType = TTranslatorOutputType.SimpleXml) then
+    Result := IntToHex(value, decimals)
+  else Result := IntToStr(value);
+end;
+
+function TGXDLMSTranslatorStructure.IntegerToHex(value: UInt64; decimals: Word; forceHex: Boolean): string;
+begin
+  if (FShowNumericsAsHex or forceHex) and (FOutputType = TTranslatorOutputType.SimpleXml) then
+    Result := IntToHex(value, decimals)
+  else Result := UIntToStr(value);
 end;
 
 function TGXDLMSTranslatorStructure.ToString: string;

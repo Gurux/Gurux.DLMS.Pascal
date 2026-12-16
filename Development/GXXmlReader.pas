@@ -1,34 +1,29 @@
-//
-// --------------------------------------------------------------------------
-//  Gurux Ltd
-//
-//
-//
-// Filename:        $HeadURL$
-//
-// Version:         $Revision$,
-//                  $Date$
-//                  $Author$
-//
-// Copyright (c) Gurux Ltd
-//
-//---------------------------------------------------------------------------
-//
-//  DESCRIPTION
-//
-// This file is a part of Gurux Device Framework.
-//
-// Gurux Device Framework is Open Source software; you can redistribute it
-// and/or modify it under the terms of the GNU General Public License
-// as published by the Free Software Foundation; version 2 of the License.
-// Gurux Device Framework is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-// See the GNU General Public License for more details.
-//
-// This code is licensed under the GNU General Public License v2.
-// Full text may be retrieved at http://www.gnu.org/licenses/gpl-2.0.txt
-//---------------------------------------------------------------------------
+{ --------------------------------------------------------------------------
+  Gurux Ltd
+
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
 
 unit GXXmlReader;
 
@@ -36,43 +31,72 @@ interface
 
 uses Generics.Collections,
 Classes,
+{$IFDEF FPC}
+DOM, XMLRead,
+{$ELSE}
 XMLDoc,
 xmldom,
 XMLIntf,
 msxmldom,
+{$ENDIF}
 SysUtils;
 
 type
+/// Owns its XML document. Instances require external synchronization.
 TGXXmlReader = class
-  FNode: IXmlNode;
   FIndex: Integer;
+{$IFDEF FPC}
+  FNode: TDOMNode;
+  FDOC: TXMLDocument;
+  class function GetNextNode(ANode: TDOMNode): TDOMNode;
+{$ELSE}
+  FNode: IXmlNode;
   FDOC: IXMLDocument;
   class function GetNextNode(ANode: IXmlNode): IXmlNode;
+{$ENDIF}
   public
+    /// Loads APath synchronously; caller frees the reader. RTL XML/I/O errors propagate.
     constructor Create(APath: string);
+    /// Returns the current node name; call only while IsEOF is false.
     function GetName: string;
+    /// True when the forward cursor has passed the document.
     function IsEOF: Boolean;
+    /// True when the current node is an element.
     function IsStartElement: Boolean;
+    /// Advances to the next node in document order without retaining prior nodes.
     procedure Read();
+    /// Reads the named current element as an integer; conversion errors propagate.
     function ReadElementContentAsInt(AName: string): Integer;
+    /// Reads text from the named current element and advances past it.
     function ReadElementContentAsString(AName: string): string;
+    /// Releases the owned document and its nodes.
     destructor Destroy; override;
 end;
 implementation
 
 constructor TGXXmlReader.Create(APath: string);
 begin
+{$IFDEF FPC}
+  inherited Create;
+  ReadXMLFile(FDOC, APath);
+  FNode := FDOC.DocumentElement;
+{$ELSE}
   FDOC := NewXmlDocument;
   FDOC.Options := FDOC.Options + [doNodeAutoIndent];
   FDOC.LoadFromFile(APath);
   FDOC.Active := true;
   if FDOC.ChildNodes.Count <> 0 then
     FNode := FDOC.ChildNodes[1];
+{$ENDIF}
 end;
 
 function TGXXmlReader.GetName: string;
 begin
+{$IFDEF FPC}
+  Result := FNode.NodeName;
+{$ELSE}
   Result := FNode.LocalName;
+{$ENDIF}
 end;
 
 function TGXXmlReader.IsEOF: Boolean;
@@ -82,9 +106,25 @@ end;
 
 function TGXXmlReader.IsStartElement: Boolean;
 begin
+{$IFDEF FPC}
+  Result := (FNode <> nil) and (FNode.NodeType = ELEMENT_NODE);
+{$ELSE}
   Result := FNode.NodeType = TNodeType.ntElement;
+{$ENDIF}
 end;
 
+{$IFDEF FPC}
+class function TGXXmlReader.GetNextNode(ANode: TDOMNode): TDOMNode;
+begin
+  Result := nil;
+  while ANode <> nil do
+  begin
+    if ANode.NextSibling <> nil then
+      Exit(ANode.NextSibling);
+    ANode := ANode.ParentNode;
+  end;
+end;
+{$ELSE}
 class function TGXXmlReader.GetNextNode(ANode: IXmlNode): IXmlNode;
 begin
   if ANode.ParentNode = Nil then
@@ -94,9 +134,17 @@ begin
   else
     Result := ANode.ParentNode.NextSibling();
 end;
+{$ENDIF}
 
 procedure TGXXmlReader.Read();
 begin
+{$IFDEF FPC}
+  if FNode = nil then Exit;
+  if FNode.FirstChild <> nil then
+    FNode := FNode.FirstChild
+  else
+    FNode := GetNextNode(FNode);
+{$ELSE}
   if FNode.ChildNodes.Count <> 0 then
     FNode := FNode.ChildNodes[0]
   else
@@ -106,6 +154,7 @@ begin
     else
       FNode := FNode.NextSibling();
   end;
+{$ENDIF}
 end;
 
 function TGXXmlReader.ReadElementContentAsInt(AName: string): Integer;
@@ -115,16 +164,28 @@ end;
 
 function TGXXmlReader.ReadElementContentAsString(AName: string): string;
 begin
+{$IFDEF FPC}
+  Result := '';
+  if (FNode <> nil) and (FNode.NodeName = AName) then
+  begin
+    Result := FNode.TextContent;
+    FNode := GetNextNode(FNode);
+  end;
+{$ELSE}
   if FNode.LocalName = AName then
   begin
     Read();
     Result := FNode.Text;
     Read();
   end;
+{$ENDIF}
 end;
 
 destructor TGXXmlReader.Destroy;
 begin
+{$IFDEF FPC}
+  FDOC.Free;
+{$ENDIF}
   inherited;
 end;
 

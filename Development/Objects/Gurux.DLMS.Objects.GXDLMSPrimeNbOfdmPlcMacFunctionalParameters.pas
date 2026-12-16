@@ -1,34 +1,29 @@
-//
-// --------------------------------------------------------------------------
-//  Gurux Ltd
-//
-//
-//
-// Filename:        $HeadURL$
-//
-// Version:         $Revision$,
-//                  $Date$
-//                  $Author$
-//
-// Copyright (c) Gurux Ltd
-//
-//---------------------------------------------------------------------------
-//
-//  DESCRIPTION
-//
-// This file is a part of Gurux Device Framework.
-//
-// Gurux Device Framework is Open Source software; you can redistribute it
-// and/or modify it under the terms of the GNU General Public License
-// as published by the Free Software Foundation; version 2 of the License.
-// Gurux Device Framework is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-// See the GNU General Public License for more details.
-//
-// This code is licensed under the GNU General Public License v2.
-// Full text may be retrieved at http://www.gnu.org/licenses/gpl-2.0.txt
-//---------------------------------------------------------------------------
+{ --------------------------------------------------------------------------
+  Gurux Ltd
+
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
 
 unit Gurux.DLMS.Objects.GXDLMSPrimeNbOfdmPlcMacFunctionalParameters;
 
@@ -37,12 +32,13 @@ interface
 uses GXCommon,
 SysUtils,
 Rtti,
-System.Generics.Collections,
+Generics.Collections,
 Gurux.DLMS.ObjectType,
 Gurux.DLMS.DataType,
 Gurux.DLMS.GXDLMSObject,
 Gurux.DLMS.Objects.Enums.MacState,
-Gurux.DLMS.Objects.Enums.MacCapabilities;
+Gurux.DLMS.Objects.Enums.MacCapabilities,
+  Gurux.DLMS.Compatibility;
 
 type
 TGXDLMSPrimeNbOfdmPlcMacFunctionalParameters = class(TGXDLMSObject)
@@ -71,7 +67,7 @@ TGXDLMSPrimeNbOfdmPlcMacFunctionalParameters = class(TGXDLMSObject)
   // Number of beacon slots provisioned in present frame structure.
   FBeaconSlotCount: BYTE;
 
-  // Beacon slot in which this device’s switch node transmits its beacon.
+  // Beacon slot in which this deviceï¿½s switch node transmits its beacon.
   FBeaconRxSlot: BYTE;
 
   // Beacon slot in which this device transmits its beacon.
@@ -88,7 +84,7 @@ TGXDLMSPrimeNbOfdmPlcMacFunctionalParameters = class(TGXDLMSObject)
 
   constructor Create; overload;
   constructor Create(ln: string); overload;
-  constructor Create(ln: string; sn: System.UInt16); overload;
+  constructor Create(ln: string; sn: UInt16); overload;
 
   // LNID allocated to this node at time of its registration.
   property LnId: SmallInt read FLnId write FLnId;
@@ -114,7 +110,7 @@ TGXDLMSPrimeNbOfdmPlcMacFunctionalParameters = class(TGXDLMSObject)
   // Number of beacon slots provisioned in present frame structure.
   property BeaconSlotCount: BYTE read FBeaconSlotCount write FBeaconSlotCount;
 
-  // Beacon slot in which this device’s switch node transmits its beacon.
+  // Beacon slot in which this deviceï¿½s switch node transmits its beacon.
   property BeaconRxSlot: BYTE read FBeaconRxSlot write FBeaconRxSlot;
 
   // Beacon slot in which this device transmits its beacon.
@@ -152,17 +148,17 @@ begin
   Create(ln, 0);
 end;
 
-constructor TGXDLMSPrimeNbOfdmPlcMacFunctionalParameters.Create(ln: string; sn: System.UInt16);
+constructor TGXDLMSPrimeNbOfdmPlcMacFunctionalParameters.Create(ln: string; sn: UInt16);
 begin
   inherited Create(TObjectType.otPrimeNbOfdmPlcMacFunctionalParameters, ln, sn);
 end;
 
 function TGXDLMSPrimeNbOfdmPlcMacFunctionalParameters.GetValues() : TArray<TValue>;
 begin
-  Result := TArray<TValue>.Create(FLogicalName, LnId, LsId, SId, TValue.From(Sna), TValue.From(State),
+  Result := TArray<TValue>.Create(FLogicalName, LnId, LsId, SId, TValue.From<TBytes>(Sna), TValue.From<TMacState>(State),
             ScpLength, NodeHierarchyLevel, BeaconSlotCount,
             BeaconRxSlot, BeaconTxSlot, BeaconRxFrequency ,
-            BeaconTxFrequency, TValue.From(FCapabilities));
+            BeaconTxFrequency, TValue.From<Integer>(Integer(FCapabilities)));
 end;
 
 function TGXDLMSPrimeNbOfdmPlcMacFunctionalParameters.GetAttributeIndexToRead(All: Boolean): TArray<Integer>;
@@ -233,12 +229,12 @@ function TGXDLMSPrimeNbOfdmPlcMacFunctionalParameters.GetDataType(index: Integer
 begin
   case index of
   1: Result := TDataType.dtOctetString;
-  2: Result := TDataType.dtUInt16;
+  2: Result := TDataType.dtInt16;
   3: Result := TDataType.dtUInt8;
   4: Result := TDataType.dtUInt8;
   5: Result := TDataType.dtOctetString;
   6: Result := TDataType.dtEnum;
-  7: Result := TDataType.dtUInt16;
+  7: Result := TDataType.dtInt16;
   8: Result := TDataType.dtUInt8;
   9: Result := TDataType.dtUInt8;
   10: Result := TDataType.dtUInt8;
@@ -254,11 +250,11 @@ end;
 function TGXDLMSPrimeNbOfdmPlcMacFunctionalParameters.GetValue(e: TValueEventArgs): TValue;
 begin
  case e.Index of
-  1: Result := TValue.From(TGXDLMSObject.GetLogicalName(FLogicalName));
+  1: Result := TValue.From<TBytes>(TGXDLMSObject.GetLogicalName(FLogicalName));
   2: Result := FLnId;
   3: Result := FLsId;
   4: Result := FSId;
-  5: Result := TValue.From(FSna);
+  5: Result := TValue.From<TBytes>(FSna);
   6: Result := Integer(FState);
   7: Result := FScpLength;
   8: Result := FNodeHierarchyLevel;
@@ -280,7 +276,7 @@ begin
   2: FLnId := e.Value.AsInteger;
   3: FLsId := e.Value.AsInteger;
   4: FSId := e.Value.AsInteger;
-  5: FSna := e.Value.AsType<TBytes>;
+  5: FSna := e.Value.AsType<TBytes>();
   6: FState := TMacState(e.Value.AsInteger);
   7: FScpLength := e.Value.AsInteger;
   8: FNodeHierarchyLevel := e.Value.AsInteger;

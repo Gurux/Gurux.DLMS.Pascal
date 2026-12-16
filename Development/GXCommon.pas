@@ -1,42 +1,38 @@
-//
-// --------------------------------------------------------------------------
-//  Gurux Ltd
-// 
-//
-//
-// Filename:        $HeadURL$
-//
-// Version:         $Revision$,
-//                  $Date$
-//                  $Author$
-//
-// Copyright (c) Gurux Ltd
-//
-//---------------------------------------------------------------------------
-//
-//  DESCRIPTION
-//
-// This file is a part of Gurux Device Framework.
-//
-// Gurux Device Framework is Open Source software; you can redistribute it
-// and/or modify it under the terms of the GNU General Public License 
-// as published by the Free Software Foundation; version 2 of the License.
-// Gurux Device Framework is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of 
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. 
-// See the GNU General Public License for more details.
-//
-// This code is licensed under the GNU General Public License v2. 
-// Full text may be retrieved at http://www.gnu.org/licenses/gpl-2.0.txt
-//---------------------------------------------------------------------------
+{ --------------------------------------------------------------------------
+  Gurux Ltd
 
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
+
+/// Shared DLMS value conversion, AXDR encoding and resource access.
 unit GXCommon;
 
 
 interface
 
-uses System.TypInfo,
-System.Generics.Collections,
+uses TypInfo,
+Generics.Collections,
 SysUtils,
 DateUtils,
 Classes,
@@ -49,15 +45,15 @@ Gurux.DLMS.GXTime,
 Gurux.DLMS.DateTimeSkips,
 Rtti,
 Gurux.DLMS.TUnit,
-Windows,
 Gurux.DLMS.ClockStatus,
 GXByteBuffer,
 Gurux.DLMS.GXBitString,
 GXDataInfo,
 Gurux.DLMS.ErrorCode,
 GXCmdParameter,
-System.Types,
-Gurux.DLMS.Enums.DateTimeExtraInfo;
+Types,
+Gurux.DLMS.Enums.DateTimeExtraInfo,
+  Gurux.DLMS.Compatibility;
 
 const
   HDLCFrameStartEnd = $7E;
@@ -109,6 +105,9 @@ class procedure SetArray(buff : TGXByteBuffer; value: TValue);
 // index : starting index.
 // return Object array.
 class function GetArray(buff : TGXByteBuffer; info: TGXDataInfo; index : Integer) : TValue; static;
+/// Decodes a compact-array description and its length-delimited rows. Owns no caller data.
+/// Truncated or invalid descriptions raise; recursive descriptors are limited to 64 levels.
+class function GetCompactArray(buff: TGXByteBuffer; info: TGXDataInfo): TValue; static;
 
 // Get time from DLMS data.
 // buff : Received DLMS data.
@@ -246,7 +245,6 @@ class function GetHDLCAddress(buff : TGXByteBuffer) : Integer;static;
 class function GetObjectCountSizeInBytes(count: Integer) : Integer;static;
 
 public
-  class procedure Trace(str : string);static;
   class function Compare(buff1 : array of byte; index : PInteger; buff2 : array of byte) : Boolean;
   class function GetBytes(value: string): TBytes; static;
 
@@ -266,6 +264,9 @@ public
 
   class procedure SetData(buff : TGXByteBuffer; dataType : TDataType; value : TValue); static;
 
+  /// Reads a named Text resource. Detects UTF-8/UTF-16 BOMs; unmarked data uses
+  /// the platform ANSI encoding. The stream is released before returning.
+  /// Raises the RTL resource/read exception for missing or invalid resources.
   class function GetResource(Name : String): String;static;
 
   class function GetDescription(errCode : Integer) : String;
@@ -290,10 +291,10 @@ end;
 
 implementation
 
-class procedure TGXCommon.Trace(str : string);
-begin
-  OutputDebugString(PCHAR(str));
-end;
+uses TranslatorOutputType, Gurux.DLMS.TranslatorTags, Gurux.DLMS.Standard;
+
+resourcestring
+  SResourceTooLarge = 'The text resource is too large to read.';
 
 class function TGXCommon.GetDescription(errCode : Integer): String;
 begin
@@ -429,40 +430,32 @@ end;
 class function TGXCommon.GetResource(Name : String): String;
 var
   RS: TResourceStream;
-  str : AnsiString;
-  wx : word;
-  len : Integer;
+  Bytes: TBytes;
+  Text: AnsiString;
+  Count: Integer;
 begin
   RS := TResourceStream.Create(HInstance, Name, 'Text');
   try
-    RS.Read(wx,2);
-    //UTF16
-    if wx=$FEFF then
+    if RS.Size > MaxInt then
+      raise EReadError.Create(SResourceTooLarge);
+    Count := Integer(RS.Size);
+    if Count = 0 then
     begin
-      len :=(RS.Size div 2) - 1;
-      SetLength(Result, len);
-      RS.Read(Result[1], len *2);
-    end
+      Result := '';
+      Exit;
+    end;
+    SetLength(Bytes, Count);
+    RS.ReadBuffer(Bytes[0], Count);
+    if (Count >= 2) and (Bytes[0] = $FF) and (Bytes[1] = $FE) then
+      Result := TEncoding.Unicode.GetString(Bytes, 2, Count - 2)
+    else if (Count >= 2) and (Bytes[0] = $FE) and (Bytes[1] = $FF) then
+      Result := TEncoding.BigEndianUnicode.GetString(Bytes, 2, Count - 2)
+    else if (Count >= 3) and (Bytes[0] = $EF) and (Bytes[1] = $BB) and (Bytes[2] = $BF) then
+      Result := TEncoding.UTF8.GetString(Bytes, 3, Count - 3)
     else
-      begin
-      len:=0;
-      if wx=$BBEF then RS.Read(len, 1);
-
-      //UTF-8
-      if (wx=$BBEF) and (len = $BF) then
-      begin
-        len:= RS.Size - 3;
-        SetLength(str, len);
-        RS.Read(str[1], len);
-        Result:=UTF8ToString(str);
-      end
-      else
-      begin
-        RS.Position := 0;
-        SetLength(str, RS.Size);
-        RS.Read(str[1], RS.Size);
-        Result := string(str);
-      end;
+    begin
+      System.SetString(Text, PAnsiChar(@Bytes[0]), Count);
+      Result := string(Text);
     end;
   finally
     RS.Free;
@@ -529,9 +522,9 @@ begin
       Result := GetBoolean(data, info);
   TDataType.dtBITSTRING:
       Result := GetBitString(data, info);
-  TDataType.dtINT32:
+  TDataType.dtINT32, TDataType.dtDeltaInt32:
       Result := GetInt32(data, info);
-  TDataType.dtUINT32:
+  TDataType.dtUINT32, TDataType.dtDeltaUInt32:
       Result := GetUInt32(data, info);
   TDataType.dtString:
       Result := GetString(data, info, knownType);
@@ -541,16 +534,16 @@ begin
       Result := GetOctetString(data, info, knownType);
   TDataType.dtBinaryCodedDesimal:
       Result := GetBcd(data, info, knownType);
-  TDataType.dtINT8:
+  TDataType.dtINT8, TDataType.dtDeltaInt8:
       Result := GetInt8(data, info);
-  TDataType.dtINT16:
+  TDataType.dtINT16, TDataType.dtDeltaInt16:
       Result := GetInt16(data, info);
-  TDataType.dtUINT8:
+  TDataType.dtUINT8, TDataType.dtDeltaUInt8:
       Result := GetUInt8(data, info);
-  TDataType.dtUINT16:
+  TDataType.dtUINT16, TDataType.dtDeltaUInt16:
       Result := GetUInt16(data, info);
   TDataType.dtCompactArray:
-    raise Exception.Create('Invalid data type.');
+    Result := GetCompactArray(data, info);
   TDataType.dtINT64:
       Result := GetInt64(data, info);
   TDataType.dtUINT64:
@@ -605,6 +598,7 @@ begin
       info2 := TGXDataInfo.Create();
       try
         info2.Xml := info.Xml;
+        info2.Standard := info.Standard;
         tmp := GetData(buff, info2);
         if info2.Complete = False then
         begin
@@ -623,8 +617,8 @@ begin
     end;
     if info.Xml <> Nil Then
       info.Xml.AppendEndTag(DATA_TYPE_OFFSET + LONGWORD(info.&Type));
-    info.Index := pos;
-    Result := TValue.From(arr.ToArray())
+    if info.Complete then info.Index:=info.Count else info.Index:=arr.Count;
+    Result := TValue.From<TGXValueArray>(arr.ToArray())
   finally
     FreeAndNil(arr);
   end;
@@ -634,6 +628,157 @@ end;
 // buff : Received DLMS data.
 // info : Data info.
 // return Parsed time.
+class function TGXCommon.GetCompactArray(buff: TGXByteBuffer; info: TGXDataInfo): TValue;
+var description, row: TGXByteBuffer; values: TList<TValue>;
+    start, finish, length_, before: Integer; value: TValue; di: TGXDataInfo;
+  procedure ReadDescription(depth: Integer);
+  var kind, count, i: Integer; omitRoot: Boolean;
+  begin
+    if depth > 64 then raise EArgumentException.Create('Compact array nesting is too deep.');
+    kind := buff.GetUInt8;
+    count := 0;
+    if kind = 1 then count := buff.GetUInt16
+    else if kind = 2 then count := GetObjectCount(buff);
+    omitRoot := (depth = 0) and (kind = 2) and (count > 1);
+    if (info.Xml <> nil) and not omitRoot then
+    begin
+      if kind = 1 then info.Xml.AppendStartTag(DATA_TYPE_OFFSET + kind, 'Qty', IntToStr(count), False)
+      else if kind = 2 then info.Xml.AppendStartTag(DATA_TYPE_OFFSET + kind)
+      else info.Xml.AppendEmptyTag(DATA_TYPE_OFFSET + kind);
+    end;
+    if kind = 1 then
+    begin ReadDescription(depth + 1); end
+    else if kind = 2 then
+    begin
+      if count = 0 then raise EArgumentException.Create('Empty compact array structure.');
+      for i := 1 to count do ReadDescription(depth + 1);
+    end
+    else if not (kind in [3, 4, 5, 6, 9, 10, 12, 13, 15, 16, 17, 18, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33]) then
+      raise EArgumentException.Create('Invalid compact array element type.');
+    if (info.Xml <> nil) and (kind in [1, 2]) and not omitRoot then
+      info.Xml.AppendEndTag(DATA_TYPE_OFFSET + kind);
+  end;
+  procedure SkipDescription(depth: Integer);
+  var kind, count, j: Integer;
+  begin
+    if depth > 64 then raise EArgumentException.Create('Compact array nesting is too deep.');
+    kind := description.GetUInt8;
+    if kind = 1 then begin description.GetUInt16; SkipDescription(depth + 1); end
+    else if kind = 2 then
+    begin count := GetObjectCount(description); for j := 1 to count do SkipDescription(depth + 1); end;
+  end;
+  procedure ReadValue(depth: Integer);
+  var kind, count, i, pos, len, descriptorStart, descriptorEnd: Integer;
+  begin
+    if depth > 64 then raise EArgumentException.Create('Compact array nesting is too deep.');
+    kind := description.GetUInt8;
+    row.SetUInt8(kind);
+    if kind = 1 then
+    begin
+      count := description.GetUInt16;
+      if (info.Standard = TStandard.Italy) and (GetObjectCount(buff) <> count) then
+        raise EArgumentException.Create('Invalid Italian compact-array quantity.');
+      SetObjectCount(count, row);
+      descriptorStart := description.Position;
+      descriptorEnd := descriptorStart;
+      if count = 0 then
+      begin SkipDescription(depth + 1); descriptorEnd := description.Position; end;
+      for i := 1 to count do
+      begin
+        description.Position := descriptorStart;
+        ReadValue(depth + 1);
+        descriptorEnd := description.Position;
+      end;
+      description.Position := descriptorEnd;
+    end
+    else if kind = 2 then
+    begin
+      count := GetObjectCount(description);
+      SetObjectCount(count, row);
+      for i := 1 to count do ReadValue(depth + 1);
+    end
+    else
+    begin
+      pos := buff.Position;
+      case kind of
+        3, 13, 15, 17, 22, 28, 31: len := 1;
+        16, 18, 29, 32: len := 2;
+        5, 6, 23, 27, 30, 33: len := 4;
+        20, 21, 24: len := 8;
+        25: len := 12;
+        26: len := 5;
+        4, 9, 10, 12:
+        begin
+          len := GetObjectCount(buff);
+          if kind = 4 then len := (len + 7) div 8;
+          len := len + buff.Position - pos;
+        end;
+        else raise EArgumentException.Create('Invalid compact array element type.');
+      end;
+      if len > finish - pos then raise EArgumentException.Create('Incomplete compact array row.');
+      row.SetArray(buff.SubArray(pos, len));
+      buff.Position := pos + len;
+    end;
+  end;
+  function ValueText(const item: TValue): string;
+  var a: TGXValueArray; j: Integer;
+  begin
+    if item.IsType<TBytes> then Result := TGXByteBuffer.ToHexString(item.AsType<TBytes>)
+    else if item.IsType<TGXValueArray> then
+    begin
+      Result := '';
+      a := item.AsType<TGXValueArray>;
+      for j := 0 to Length(a) - 1 do
+      begin if j <> 0 then Result := Result + ';'; Result := Result + ValueText(a[j]); end;
+    end
+    else Result := item.ToString;
+  end;
+begin
+  description := nil;
+  row := nil;
+  values := TList<TValue>.Create;
+  try
+    if info.Xml <> nil then
+    begin
+      info.Xml.AppendStartTag(DATA_TYPE_OFFSET + 19);
+      info.Xml.AppendStartTag(Ord(TTranslatorTags.ContentsDescription));
+    end;
+    start := buff.Position;
+    ReadDescription(0);
+    description := TGXByteBuffer.Create(buff.SubArray(start, buff.Position - start));
+    length_ := GetObjectCount(buff);
+    if length_ > buff.Available then raise EArgumentException.Create('Incomplete compact array contents.');
+    finish := buff.Position + length_;
+    if info.Xml <> nil then
+    begin
+      info.Xml.AppendEndTag(Ord(TTranslatorTags.ContentsDescription));
+      info.Xml.AppendStartTag(Ord(TTranslatorTags.ArrayContents));
+      if info.Xml.OutputType = TTranslatorOutputType.StandardXml then
+        info.Xml.Append(buff.ToHex(True, buff.Position, length_));
+    end;
+    row := TGXByteBuffer.Create;
+    while buff.Position < finish do
+    begin
+      before := buff.Position;
+      description.Position := 0;
+      row.Clear;
+      ReadValue(0);
+      if buff.Position = before then raise EArgumentException.Create('Empty compact array row.');
+      di := TGXDataInfo.Create;
+      try di.Standard := info.Standard; value := GetData(row, di); finally di.Free; end;
+      values.Add(value);
+      if (info.Xml <> nil) and (info.Xml.OutputType = TTranslatorOutputType.SimpleXml) then
+        info.Xml.Append(ValueText(value) + sLineBreak);
+    end;
+    if info.Xml <> nil then
+    begin
+      info.Xml.AppendEndTag(Ord(TTranslatorTags.ArrayContents));
+      info.Xml.AppendEndTag(DATA_TYPE_OFFSET + 19);
+    end;
+    Result := TValue.From<TGXValueArray>(values.ToArray);
+  finally values.Free; description.Free; row.Free; end;
+end;
+
 class function TGXCommon.GetTime(buff : TGXByteBuffer; info: TGXDataInfo) : TValue;
 var
   hour, minute, second, ms : Integer;
@@ -691,7 +836,7 @@ begin
   // Get week day
   dow := buff.GetUInt8();
   dt := TGXDate.Create(year, month, day, dow);
-  Result := TValue.From(dt);
+  Result := TValue.From<TGXDate>(dt);
   if info.Xml <> Nil Then
   begin
     info.Xml.AppendComment(dt.ToString());
@@ -791,7 +936,7 @@ begin
     raise;
   end;
 
-  Result := TValue.From(dt);
+  Result := TValue.From<TGXDateTime>(dt);
   if info.Xml <> Nil Then
   begin
     info.Xml.AppendComment(dt.ToString());
@@ -839,7 +984,7 @@ begin
   else
   begin
     if info.Xml <> Nil Then
-      str := buff.ToHex(False, buff.Position, 8);
+      str := buff.ToHex(False, buff.Position, 4);
 
     Result := buff.GetFloat();
     if info.Xml <> Nil Then
@@ -887,7 +1032,7 @@ begin
     val := buff.GetUInt64();
     Result := val;
     if info.Xml <> Nil Then
-      info.Xml.AppendLine(info.Xml.GetDataType(info.&Type), '', info.Xml.IntegerToHex(val, 8));
+      info.Xml.AppendLine(info.Xml.GetDataType(info.&Type), '', info.Xml.IntegerToHex(val, 16));
   end;
 end;
 
@@ -907,7 +1052,7 @@ begin
     val := buff.GetInt64();
     Result := val;
     if info.Xml <> Nil Then
-      info.Xml.AppendLine(info.Xml.GetDataType(info.&Type), '', info.Xml.IntegerToHex(val, 8));
+      info.Xml.AppendLine(info.Xml.GetDataType(info.&Type), '', info.Xml.IntegerToHex(val, 16));
   end;
 end;
 
@@ -945,7 +1090,7 @@ begin
   else
   begin
     val := buff.GetUInt8();
-    TValue.Make(val, TypeInfo(BYTE),Result);
+    TValue.Make(@val, TypeInfo(BYTE),Result);
     if info.Xml <> Nil Then
       info.Xml.AppendLine(info.Xml.GetDataType(info.&Type), '', info.Xml.IntegerToHex(val, 2));
   end;
@@ -965,7 +1110,7 @@ begin
   else
   begin
     val := buff.GetInt16();
-    TValue.Make(val, TypeInfo(Int16),Result);
+    TValue.Make(@val, TypeInfo(Int16),Result);
     if info.Xml <> Nil Then
       info.Xml.AppendLine(info.Xml.GetDataType(info.&Type), '', info.Xml.IntegerToHex(val, 4));
   end;
@@ -985,7 +1130,7 @@ begin
   else
    begin
     val := buff.GetInt8();
-    TValue.Make(val, TypeInfo(Shortint),Result);
+    TValue.Make(@val, TypeInfo(Shortint),Result);
     if info.Xml <> Nil Then
       info.Xml.AppendLine(info.Xml.GetDataType(info.&Type), '', info.Xml.IntegerToHex(val, 2));
   end;
@@ -1005,9 +1150,9 @@ begin
   else
   begin
     val := buff.GetUInt8();
-    TValue.Make(val, TypeInfo(BYTE),Result);
+    TValue.Make(@val, TypeInfo(BYTE),Result);
     if info.Xml <> Nil Then
-      info.Xml.AppendLine(info.Xml.GetDataType(info.&Type), '', info.Xml.IntegerToHex(val, 4));
+      info.Xml.AppendLine(info.Xml.GetDataType(info.&Type), '', info.Xml.IntegerToHex(val, 2));
   end;
 end;
 
@@ -1018,9 +1163,11 @@ end;
 class function TGXCommon.GetUtfString(buff : TGXByteBuffer; info: TGXDataInfo;knownType: Boolean): TValue;
 var
   len : Integer;
+  Bytes: TBytes;
+  Utf8Text: UTF8String;
 begin
   if knownType then
-    len := buff.Size
+    len := buff.Available
   else
   begin
     len := TGXCommon.GetObjectCount(buff);
@@ -1031,23 +1178,27 @@ begin
       Exit;
     end;
   end;
+  SetLength(Bytes, len);
   if len > 0 then
-  begin
-    Result := buff.GetString(buff.Position, len);
-    buff.Position := buff.Position + len;
-  end
-  else
-    Result := '';
+    buff.Get(Bytes);
+  SetLength(Utf8Text, len);
+  if len > 0 then
+    Move(Bytes[0], Utf8Text[1], len);
+  Result := TValue.From<UnicodeString>(UTF8Decode(Utf8Text));
+  if info.Xml <> nil then
+    if info.Xml.ShowStringAsHex then
+      info.Xml.AppendLine(DATA_TYPE_OFFSET + LongWord(TDataType.dtStringUTF8), '', buff.ToHex(False, buff.Position - len, len))
+    else info.Xml.AppendUnicodeLine(DATA_TYPE_OFFSET + LongWord(TDataType.dtStringUTF8), UTF8Decode(Utf8Text));
 end;
 
 class function TGXCommon.ToLogicalName(value: TValue): string;
 var
   buff: TBytes;
 begin
-    value := value.AsType<TValue>;
-    if value.IsType<TBytes> Then
+    value := value.AsType<TValue>();
+    if (value.IsType<TBytes>()) Then
     begin
-      buff := value.AsType<TBytes>;
+      buff := value.AsType<TBytes>();
       if Length(buff) = 0 Then
         SetLength(buff, 6);
 
@@ -1078,6 +1229,7 @@ var
   it: string;
   items: TArray<string>;
 begin
+  if ln='' then begin SetLength(Result,6); Exit; end;
   items := ln.Split(['.']);
   SetLength(Result, Length(items));
   if Length(Result) <> 6 then
@@ -1117,7 +1269,7 @@ begin
   end;
   SetLength(value, len);
   buff.Get(value);
-  Result := TValue.From(value);
+  Result := TValue.From<TBytes>(value);
   if info.Xml <> Nil Then
   begin
     if (info.Xml.Comments and (Length(value) <> 0)) Then
@@ -1206,7 +1358,7 @@ begin
   else
   begin
     val := buff.GetUInt32();
-    TValue.Make(val, TypeInfo(UInt32), Result);
+    TValue.Make(@val, TypeInfo(UInt32), Result);
     if info.Xml <> Nil Then
       info.Xml.AppendLine(info.Xml.GetDataType(info.&Type), '', info.Xml.IntegerToHex(val, 8));
   end;
@@ -1226,7 +1378,7 @@ begin
   else
   begin
     val := buff.GetInt32();
-    TValue.Make(val, TypeInfo(Int32), Result);
+    TValue.Make(@val, TypeInfo(Int32), Result);
     if info.Xml <> Nil Then
       info.Xml.AppendLine(info.Xml.GetDataType(info.&Type), '', info.Xml.IntegerToHex(val, 8));
   end;
@@ -1320,7 +1472,7 @@ end;
 // return HDLC address.
 class function TGXCommon.GetHDLCAddress(buff : TGXByteBuffer) : Integer;
 var
-  tmp : Long;
+  tmp : Int32;
   size : Byte;
   pos : Integer;
 begin
@@ -1368,10 +1520,10 @@ var
   str : TArray<Char>;
   it : Char;
 begin
-    if value.IsType<String> then
+    if (value.IsType<String>()) then
     begin
       val := 0;
-      str := value.AsType<String>.ToCharArray();
+      str := value.AsType<String>().ToCharArray();
       if addCount then
         SetObjectCount(Length(str), buff);
       index := 7;
@@ -1394,13 +1546,13 @@ begin
       if index <> 7 then
         buff.SetUInt8(val);
     end
-    else if value.IsType<TBytes> then
+    else if (value.IsType<TBytes>()) then
     begin
       arr := value.asType<TBytes>;
       setObjectCount(8 * Length(arr), buff);
       buff.SetArray(arr);
     end
-    else if value.IsType<BYTE> then
+    else if (value.IsType<BYTE>()) then
     begin
       val := value.asType<BYTE>;
       setObjectCount(8, buff);
@@ -1419,19 +1571,19 @@ var
   tmp2: TByteDynArray;
   pos, len: Integer;
 begin
-  if value.IsType<String> then
+  if (value.IsType<String>()) then
   begin
     tmp := TGXByteBuffer.HexToBytes(value.ToString);
     SetObjectCount(Length(tmp), buff);
     buff.SetArray(tmp);
   end
-  else if (value.IsType<TBytes>) then
+  else if ((value.IsType<TBytes>())) then
   begin
     tmp := value.asType<TBytes>;
     setObjectCount(Length(tmp) , buff);
     buff.SetArray(tmp);
   end
-  else if (value.IsType<TByteDynArray>) then
+  else if ((value.IsType<TByteDynArray>())) then
   begin
     tmp2 := value.asType<TByteDynArray>;
     setObjectCount(Length(tmp2), buff);
@@ -1443,7 +1595,7 @@ begin
     setObjectCount(len, buff);
     for pos := 0 to len - 1 do
     begin
-      buff.SetUInt8(value.GetArrayElement(pos).AsType<Byte>);
+      buff.SetUInt8(value.GetArrayElement(pos).AsType<Byte>());
     end;
   end
   else if (value.isEmpty) then
@@ -1454,9 +1606,23 @@ end;
 
 // Convert UTF string to DLMS bytes.
 class procedure TGXCommon.SetUtfString(buff: TGXByteBuffer; value: TValue);
-var tmp : TBytes;
+var
+  tmp: TBytes;
+  Text: UnicodeString;
+  Utf8Text: UTF8String;
 begin
-  tmp := TBytes(value.ToString.ToCharArray);
+  if value.IsEmpty then tmp := nil
+  else
+  begin
+    if (value.IsType<UnicodeString>()) or (value.IsType<string>()) or (value.IsType<AnsiString>()) then
+      Text := value.AsType<UnicodeString>()
+    else
+      Text := value.ToString;
+    Utf8Text := UTF8Encode(Text);
+    SetLength(tmp, Length(Utf8Text));
+    if Length(tmp) <> 0 then
+      Move(Utf8Text[1], tmp[0], Length(tmp));
+  end;
   setObjectCount(Length(tmp), buff);
   buff.SetArray(tmp);
 end;
@@ -1464,13 +1630,26 @@ end;
 // Convert ASCII string to DLMS bytes.
 class procedure TGXCommon.SetString(buff: TGXByteBuffer; value: TValue);
 var
-  str : String;
+  Text: UnicodeString;
+  Bytes: TBytes;
+  Index: Integer;
 begin
   if value.IsEmpty = False Then
   begin
-    str := value.ToString;
-    SetObjectCount(Length(str), buff);
-    buff.SetArray(TEncoding.ASCII.GetBytes(str));
+    if (value.IsType<UnicodeString>()) or (value.IsType<string>()) or (value.IsType<AnsiString>()) then
+      Text := value.AsType<UnicodeString>()
+    else
+      Text := value.ToString;
+    SetLength(Bytes, Length(Text));
+    for Index := 1 to Length(Text) do
+    begin
+      if Ord(Text[Index]) <= $7F then
+        Bytes[Index - 1] := Byte(Ord(Text[Index]))
+      else
+        Bytes[Index - 1] := $3F;
+    end;
+    SetObjectCount(Length(Bytes), buff);
+    buff.SetArray(Bytes);
   end
   else
     buff.setUInt8(0);
@@ -1483,20 +1662,20 @@ var
   tm: TDateTime;
   skip: TDateTimeSkipsSet;
 begin
-if value.IsType<TTime> Then
+if (value.IsType<TTime>()) Then
   begin
-    tm := TDateTime(value.AsType<TTime>);
+    tm := TDateTime(value.AsType<TTime>());
     skip.SetOnly(TDateTimeSkips.dkNone);
   end
-  else if value.IsType<TDateTime> Then
+  else if (value.IsType<TDateTime>()) Then
    begin
-    tm := value.AsType<TDateTime>;
+    tm := value.AsType<TDateTime>();
     skip.SetOnly(TDateTimeSkips.dkNone);
    end
-   else if value.IsType<TGXDateTime> Then
+   else if (value.IsType<TGXDateTime>()) Then
    begin
-    tm := value.AsType<TGXDateTime>.Time;
-    skip.SetOnly(value.AsType<TGXDateTime>.Skip);
+    tm := value.AsType<TGXDateTime>().Time;
+    skip.SetOnly(value.AsType<TGXDateTime>().Skip);
    end
    else
     raise EArgumentException.Create('Invalid Time format.');
@@ -1522,7 +1701,7 @@ if value.IsType<TTime> Then
   if skip.Contains(TDateTimeSkips.dkMs) Then
     buff.SetUInt8($FF)
   else
-    buff.SetUInt8(Round(Ms / 10));
+    buff.SetUInt8(Ms div 10);
 end;
 
 // Convert date to DLMS bytes.
@@ -1534,21 +1713,21 @@ var
   extra: TDateTimeExtraInfo;
 begin
  extra := TDateTimeExtraInfo.None;
- if value.IsType<TDate> Then
+ if (value.IsType<TDate>()) Then
   begin
-    dt := TDateTime(value.AsType<TDate>);
+    dt := TDateTime(value.AsType<TDate>());
     skip.SetOnly(TDateTimeSkips.dkNone);
   end
-  else if value.IsType<TDateTime> Then
+  else if (value.IsType<TDateTime>()) Then
   begin
-    dt := value.AsType<TDateTime>;
+    dt := value.AsType<TDateTime>();
     skip.SetOnly(TDateTimeSkips.dkNone);
   end
-  else if value.IsType<TGXDateTime> Then
+  else if (value.IsType<TGXDateTime>()) Then
   begin
-    dt := value.AsType<TGXDateTime>.Time;
-    skip.SetOnly(value.AsType<TGXDateTime>.Skip);
-    extra := value.AsType<TGXDateTime>.Extra;
+    dt := value.AsType<TGXDateTime>().Time;
+    skip.SetOnly(value.AsType<TGXDateTime>().Skip);
+    extra := value.AsType<TGXDateTime>().Extra;
   end
   else
     raise EArgumentException.Create('Invalid Time format.');
@@ -1600,28 +1779,28 @@ begin
   status := TClockStatus.ctNone;
   extra := TDateTimeExtraInfo.None;
   deviation := $8000;
-  if value.IsType<TDate> Then
+  if (value.IsType<TDate>()) Then
   begin
-    tm := TDateTime(value.AsType<TDate>);
+    tm := TDateTime(value.AsType<TDate>());
     skip.SetOnly(TDateTimeSkips.dkNone);
   end
-  else if value.IsType<TTime> Then
+  else if (value.IsType<TTime>()) Then
   begin
-    tm := TDateTime(value.AsType<TTime>);
+    tm := TDateTime(value.AsType<TTime>());
     skip.SetOnly(TDateTimeSkips.dkNone);
   end
-  else if value.IsType<TDateTime> Then
+  else if (value.IsType<TDateTime>()) Then
   begin
-    tm := value.AsType<TDateTime>;
+    tm := value.AsType<TDateTime>();
     skip.SetOnly(TDateTimeSkips.dkNone);
   end
-  else if value.IsType<TGXDateTime> Then
+  else if (value.IsType<TGXDateTime>()) Then
   begin
-    tm := value.AsType<TGXDateTime>.Time;
-    skip.SetOnly(value.AsType<TGXDateTime>.Skip);
-    deviation := value.AsType<TGXDateTime>.TimeZone;
-    status := value.AsType<TGXDateTime>.Status;
-    extra := value.AsType<TGXDateTime>.Extra;
+    tm := value.AsType<TGXDateTime>().Time;
+    skip.SetOnly(value.AsType<TGXDateTime>().Skip);
+    deviation := value.AsType<TGXDateTime>().TimeZone;
+    status := value.AsType<TGXDateTime>().Status;
+    extra := value.AsType<TGXDateTime>().Extra;
   end
   else
     raise EArgumentException.Create('Invalid Time format.');
@@ -1682,7 +1861,7 @@ begin
   if skip.Contains(TDateTimeSkips.dkMs) Then
     buff.SetUInt8($FF)
   else
-    buff.SetUInt8(Round(Ms / 10));
+    buff.SetUInt8(Ms div 10);
 
   // devitation not used.
   if skip.Contains(TDateTimeSkips.dkDeviation) Then
@@ -1719,8 +1898,8 @@ begin
     for pos := 0 to len - 1 do
     begin
       it := value.GetArrayElement(pos);
-      if it.IsType<TValue> Then
-        it := it.AsType<TValue>;
+      if (it.IsType<TValue>()) Then
+        it := it.AsType<TValue>();
       SetData(buff, TGXCommon.GetDLMSDataType(it), it);
     end;
   end
@@ -1732,9 +1911,12 @@ end;
 class procedure TGXCommon.SetData(buff : TGXByteBuffer; dataType : TDataType; value : TValue);
 begin
   value := value.AsType<TValue>();
-  if ((dataType = TDataType.dtArray) or (dataType = TDataType.dtSTRUCTURE)) and value.IsType<TBytes> then
+  if value.IsObject and (value.AsObject is TGXDate) then value:=TValue.From<TGXDate>(TGXDate(value.AsObject))
+  else if value.IsObject and (value.AsObject is TGXTime) then value:=TValue.From<TGXTime>(TGXTime(value.AsObject))
+  else if value.IsObject and (value.AsObject is TGXDateTime) then value:=TValue.From<TGXDateTime>(TGXDateTime(value.AsObject));
+  if ((dataType = TDataType.dtArray) or (dataType = TDataType.dtSTRUCTURE)) and ((value.IsType<TBytes>())) then
     // If byte array is added do not add type.
-    buff.SetArray(value.AsType<TBytes>)
+    buff.SetArray(value.AsType<TBytes>())
  else
  begin
     buff.setUInt8(Integer(dataType));
@@ -1742,24 +1924,24 @@ begin
     dtNONE:
       Exit;
     dtBOOLEAN:
-      if value.AsType<Boolean> = true then
+      if value.AsType<Boolean>() = true then
         buff.setUInt8(1)
       else
         buff.setUInt8(0);
-    dtINT8:
+    dtINT8, dtDeltaInt8:
       buff.SetUInt8(value.AsInteger);
-    dtUINT8:
+    dtUINT8, dtDeltaUInt8:
       buff.SetUInt8(value.AsInteger);
     dtENUM:
       buff.SetUInt8(value.AsInteger);
-    dtINT16:
+    dtINT16, dtDeltaInt16:
       buff.SetUInt16(value.AsInteger);
-    dtUINT16:
-      buff.SetUInt16(value.AsType<WORD>);
-    dtINT32:
+    dtUINT16, dtDeltaUInt16:
+      buff.SetUInt16(value.AsType<WORD>());
+    dtINT32, dtDeltaInt32:
       buff.SetUInt32(value.AsInteger);
-    dtUINT32:
-      buff.SetUInt32(value.Cast(TypeInfo(Longword)).AsType<Longword>);
+    dtUINT32, dtDeltaUInt32:
+      buff.SetUInt32(value.Cast(TypeInfo(Longword)).AsType<Longword>());
     dtINT64:
       buff.SetUInt64(value.AsUInt64);
     dtUINT64:
@@ -1767,7 +1949,7 @@ begin
     dtFLOAT32:
       buff.SetFloat(value.AsCurrency);
     dtFLOAT64:
-      buff.SetDouble(value.AsType<double>);
+      buff.SetDouble(value.AsType<double>());
     dtBITSTRING:
       TGXCommon.SetBitString(buff, value, True);
     dtString:
@@ -1778,19 +1960,19 @@ begin
       if value.IsEmpty then
         // Add size
         buff.setUInt8(0)
-      else if value.IsType<TGXDate> then
+      else if (value.IsType<TGXDate>()) then
       begin
         // Add size
         buff.setUInt8(5);
         TGXCommon.SetDate(buff, value);
       end
-      else if value.IsType<TGXTime> then
+      else if (value.IsType<TGXTime>()) then
       begin
         // Add size
         buff.setUInt8(4);
         TGXCommon.SetTime(buff, value);
       end
-      else if value.IsType<TGXDateTime> or value.IsType<TDateTime> then
+      else if (value.IsType<TGXDateTime>()) or (value.IsType<TDateTime>()) then
       begin
         // Date an calendar are always written as date time.
         buff.setUInt8(12);
@@ -1807,7 +1989,9 @@ begin
     dtCompactArray:
       raise Exception.Create('Invalid data type.');
     dtDateTime:
-      TGXCommon.SetDateTime(buff, value);
+      if value.IsType<TBytes> then begin
+       if Length(value.AsType<TBytes>)<>12 then raise EArgumentException.Create('Date-time length'); buff.SetArray(value.AsType<TBytes>);
+      end else TGXCommon.SetDateTime(buff, value);
     dtDate:
       TGXCommon.SetDate(buff, value);
     dtTime:
@@ -1961,6 +2145,7 @@ end;
 
 class function TGXCommon.GetDLMSDataType(AValue : TValue) : TDataType;
 begin
+  if AValue.IsType<TValue> then AValue:=AValue.AsType<TValue>;
   //If expected type is not given Result := property type.
   if AValue.IsEmpty Then
   begin

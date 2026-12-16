@@ -1,50 +1,48 @@
-//
-// --------------------------------------------------------------------------
-//  Gurux Ltd
-//
-//
-//
-// Filename:        $HeadURL$
-//
-// Version:         $Revision$,
-//                  $Date$
-//                  $Author$
-//
-// Copyright (c) Gurux Ltd
-//
-//---------------------------------------------------------------------------
-//
-//  DESCRIPTION
-//
-// This file is a part of Gurux Device Framework.
-//
-// Gurux Device Framework is Open Source software; you can redistribute it
-// and/or modify it under the terms of the GNU General Public License
-// as published by the Free Software Foundation; version 2 of the License.
-// Gurux Device Framework is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-// See the GNU General Public License for more details.
-//
-// This code is licensed under the GNU General Public License v2.
-// Full text may be retrieved at http://www.gnu.org/licenses/gpl-2.0.txt
-//---------------------------------------------------------------------------
+{ --------------------------------------------------------------------------
+  Gurux Ltd
+
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
 
 unit Gurux.DLMS.Objects.GXDLMSImageTransfer;
 
 interface
 
-uses GXCommon, SysUtils, Rtti, System.Generics.Collections,
+uses Gurux.DLMS.ImageStorage, GXCommon, SysUtils, Rtti, Generics.Collections,
 Gurux.DLMS.ObjectType, Gurux.DLMS.GXDLMSImageActivateInfo,
 Gurux.DLMS.DataType, Gurux.DLMS.GXDLMSObject,
 Gurux.DLMS.ImageTransferStatus, GXByteBuffer,
 Gurux.DLMS.ErrorCode, Gurux.DLMS.IGXDLMSClient,
-System.Math;
+Math,
+  Gurux.DLMS.Compatibility;
 
 type
 TGXDLMSImageTransfer = class(TGXDLMSObject)
   private
-  FImageBlockSize, FImageFirstNotTransferredBlockNumber : WORD;
+  FStorage: TGXImageStorage;
+  FImageBlockSize: UInt32;
+  FImageFirstNotTransferredBlockNumber: UInt32;
   FImageTransferredBlocksStatus : string;
   FImageTransferEnabled : Boolean;
   FImageTransferStatus : TImageTransferStatus;
@@ -53,19 +51,20 @@ TGXDLMSImageTransfer = class(TGXDLMSObject)
 
   public
   destructor Destroy;override;
+  procedure ConfigureStorage(const Directory: string; BlockSize,Limit: UInt32; VerifyHook,ActivateHook: TImageHook);
   constructor Create; overload;
   constructor Create(ln: string); overload;
-  constructor Create(ln: string; sn: System.UInt16); overload;
+  constructor Create(ln: string; sn: UInt16); overload;
 
   //Holds the ImageBlockSize, expressed in octets, which can be handled by the server.
-  property ImageBlockSize: WORD read FImageBlockSize write FImageBlockSize;
+  property ImageBlockSize: UInt32 read FImageBlockSize write FImageBlockSize;
 
   // Provides information about the transfer status of each ImageBlock.
   // Each bit in the bit-string provides information about one individual ImageBlock.
   property ImageTransferredBlocksStatus: string read FImageTransferredBlocksStatus write FImageTransferredBlocksStatus;
 
   //Provides the ImageBlockNumber of the first ImageBlock not transferred.
-  property ImageFirstNotTransferredBlockNumber:  WORD read FImageFirstNotTransferredBlockNumber write FImageFirstNotTransferredBlockNumber;
+  property ImageFirstNotTransferredBlockNumber: UInt32 read FImageFirstNotTransferredBlockNumber write FImageFirstNotTransferredBlockNumber;
 
   //Controls enabling the Image transfer process. The method can
   // be invoked successfully only if the value of this attribute is true.
@@ -112,7 +111,7 @@ begin
   FImageActivateInfo := TObjectList<TGXDLMSImageActivateInfo>.Create;
 end;
 
-constructor TGXDLMSImageTransfer.Create(ln: string; sn: System.UInt16);
+constructor TGXDLMSImageTransfer.Create(ln: string; sn: UInt16);
 begin
   inherited Create(TObjectType.otImageTransfer, ln, 0);
   FImageActivateInfo := TObjectList<TGXDLMSImageActivateInfo>.Create;
@@ -122,6 +121,7 @@ destructor TGXDLMSImageTransfer.Destroy;
 begin
   inherited;
   FreeAndNil(FImageActivateInfo);
+  FreeAndNil(FStorage);
 end;
 
 function TGXDLMSImageTransfer.ImageTransferInitiate(client: IGXDLMSClient; imageIdentifier: String; imageSize: Integer) : TArray<TBytes>;
@@ -137,9 +137,9 @@ begin
   try
     data.SetUInt8(Integer(TDataType.dtStructure));
     data.SetUInt8(2);
-    TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From(TGXCommon.GetBytes(imageIdentifier)));
+    TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From<TBytes>(TGXCommon.GetBytes(imageIdentifier)));
     TGXCommon.SetData(data, TDataType.dtUInt32, imageSize);
-    Result := client.Method(Self, 1, TValue.From(data.ToArray()), TDataType.dtArray);
+    Result := client.Method(Self, 1, TValue.From<TBytes>(data.ToArray()), TDataType.dtArray);
   finally
     FreeAndNil(data);
   end;
@@ -167,7 +167,7 @@ begin
         data.SetUInt8(2);
         TGXCommon.SetData(data, TDataType.dtUInt32, pos);
         bytes := (Length(imageBlockValue) - ((pos + 1) * FImageBlockSize));
-        tmp := TBytes.Create();
+        tmp := nil;
         //If last packet
         if bytes < 0 Then
         begin
@@ -180,8 +180,8 @@ begin
           SetLength(tmp, FImageBlockSize);
           System.Move(imageBlockValue[pos * FImageBlockSize], tmp[0], FImageBlockSize);
         end;
-        TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From(tmp));
-        packets.AddRange(client.Method(Self, 2, TValue.From(data.ToArray()), TDataType.dtArray));
+        TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From<TBytes>(tmp));
+        packets.AddRange(client.Method(Self, 2, TValue.From<TBytes>(data.ToArray()), TDataType.dtArray));
       finally
         FreeAndNil(data);
       end;
@@ -296,7 +296,13 @@ begin
   data := TGXByteBuffer.Create();
   try
     data.SetUInt8(Integer(TDataType.dtArray));
-    if FImageActivateInfo = Nil Then
+    if (FStorage<>nil) and (FStorage.Status in [TImageTransferStatus.VerificationSuccessful,TImageTransferStatus.ActivationInitiated,TImageTransferStatus.ActivationSuccessful,TImageTransferStatus.ActivationFailed]) then begin
+      TGXCommon.SetObjectCount(1,data); data.SetUInt8(2); data.SetUInt8(3);
+      TGXCommon.SetData(data,TDataType.dtUInt32,TValue.From<UInt32>(FStorage.Size));
+      TGXCommon.SetData(data,TDataType.dtOctetString,TValue.From<TBytes>(FStorage.Identifier));
+      TGXCommon.SetData(data,TDataType.dtOctetString,TValue.From<TBytes>(nil));
+    end
+    else if FImageActivateInfo = Nil Then
         TGXCommon.SetObjectCount(0, data)
     else
     begin
@@ -306,11 +312,11 @@ begin
         data.SetUInt8(Integer(TDataType.dtStructure));
         data.SetUInt8(3);
         TGXCommon.SetData(data, TDataType.dtUInt32, it.Size);
-        TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From(TGXCommon.GetBytes(it.Identification)));
-        TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From(TGXCommon.GetBytes(it.Signature)));
+        TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From<TBytes>(TGXCommon.GetBytes(it.Identification)));
+        TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From<TBytes>(TGXCommon.GetBytes(it.Signature)));
       end;
     end;
-    Result := TValue.From(data.ToArray());
+    Result := TValue.From<TBytes>(data.ToArray());
   finally
     FreeAndNil(data);
   end;
@@ -319,7 +325,7 @@ end;
 function TGXDLMSImageTransfer.GetValue(e: TValueEventArgs): TValue;
 begin
   case e.Index of
-  1: Result := TValue.From(TGXDLMSObject.GetLogicalName(FLogicalName));
+  1: Result := TValue.From<TBytes>(TGXDLMSObject.GetLogicalName(FLogicalName));
   2: Result := FImageBlockSize;
   3: Result := FImageTransferredBlocksStatus;
   4: Result := FImageFirstNotTransferredBlockNumber;
@@ -365,14 +371,14 @@ begin
     FImageActivateInfo.Clear;
     if Not e.Value.IsEmpty Then
     begin
-      for it in e.Value.AsType<TArray<TValue>> do
+      for it in e.Value.AsType<TGXValueArray>() do
       begin
         item := TGXDLMSImageActivateInfo.Create();
         try
-          item.Size := it.GetArrayElement(0).AsType<TValue>.AsInteger;
-          item.Identification := TGXCommon.ChangeType(it.GetArrayElement(1).AsType<TValue>.AsType<TBytes>,
+          item.Size := it.GetArrayElement(0).AsType<TValue>().AsInteger;
+          item.Identification := TGXCommon.ChangeType(it.GetArrayElement(1).AsType<TValue>().AsType<TBytes>(),
                               TDataType.dtString).toString();
-          item.Signature := TGXCommon.ChangeType(it.GetArrayElement(2).AsType<TValue>.AsType<TBytes>,
+          item.Signature := TGXCommon.ChangeType(it.GetArrayElement(2).AsType<TValue>().AsType<TBytes>(),
                               TDataType.dtString).toString();
         except
           item.Free;
@@ -386,9 +392,32 @@ begin
     raise Exception.Create('SetValue failed. Invalid attribute index.');
 end;
 
-function TGXDLMSImageTransfer.Invoke(e: TValueEventArgs): TBytes;
+procedure TGXDLMSImageTransfer.ConfigureStorage(const Directory: string; BlockSize,Limit: UInt32; VerifyHook,ActivateHook: TImageHook);
 begin
-  raise Exception.Create('Invoke failed. Invalid attribute index.');
+ if FStorage<>nil then Exit;
+ FStorage:=TGXImageStorage.Create(Directory,BlockSize,Limit); FStorage.VerifyHook:=VerifyHook; FStorage.ActivateHook:=ActivateHook;
+ FImageBlockSize:=BlockSize; FImageTransferEnabled:=True;
+ FImageTransferredBlocksStatus:=FStorage.Bitmap; FImageFirstNotTransferredBlockNumber:=FStorage.FirstMissing; FImageTransferStatus:=FStorage.Status;
+end;
+function TGXDLMSImageTransfer.Invoke(e: TValueEventArgs): TBytes;
+var First,Second: TValue;
+begin
+ Result:=nil;
+ if not FImageTransferEnabled or (FStorage=nil) then begin e.Error:=TErrorCode.ecReadWriteDenied; Exit; end;
+ try
+  case e.Index of
+  1,2: begin
+   if e.Parameters.GetArrayLength<>2 then raise EArgumentException.Create('Image parameters');
+   First:=e.Parameters.GetArrayElement(0).AsType<TValue>; Second:=e.Parameters.GetArrayElement(1).AsType<TValue>;
+   if e.Index=1 then FStorage.Initiate(First.AsType<TBytes>,Second.AsType<UInt32>)
+   else FStorage.WriteBlock(First.AsType<UInt32>,Second.AsType<TBytes>);
+  end;
+  3: if not FStorage.Verify then e.Error:=TErrorCode.ecReadWriteDenied;
+  4: if not FStorage.Activate then e.Error:=TErrorCode.ecReadWriteDenied;
+  else e.Error:=TErrorCode.ecReadWriteDenied;
+  end;
+  FImageTransferredBlocksStatus:=FStorage.Bitmap; FImageFirstNotTransferredBlockNumber:=FStorage.FirstMissing; FImageTransferStatus:=FStorage.Status;
+ except on Ex: Exception do e.Error:=TErrorCode.ecReadWriteDenied; end;
 end;
 
 end.

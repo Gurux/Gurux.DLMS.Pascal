@@ -762,9 +762,10 @@ begin
     i := 15;
     while i >= 12 do
     begin
-        Fcounter[i] := ++Fcounter[i] + 1;
+        Fcounter[i] := Byte(Fcounter[i] + 1);
         if Fcounter[i] <> 0 then
           break;
+        Dec(i);
     end;
 
     SetLength(tmp, FBlockSize);
@@ -793,7 +794,7 @@ end;
 class procedure TGXDLMSChipperingStream.SetPackLength(length : UInt64; buff : TBytes; offset : Integer);
 begin
   UInt32_To_BE((length Shr 32), buff, offset);
-  UInt32_To_BE(length and $FFFF, buff, offset + 4);
+  UInt32_To_BE(length and $FFFFFFFF, buff, offset + 4);
 end;
 
 // Reset
@@ -833,8 +834,7 @@ begin
         if FBytesRemaining = FBlockSize then
         begin
             gCTRBlock(FbufBlock, FBlockSize);
-            if Not FEncrypt then
-              Move(FbufBlock[FBlockSize], FbufBlock, Length(FTag));
+
 
             FBytesRemaining := 0;
         end;

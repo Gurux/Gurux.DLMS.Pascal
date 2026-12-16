@@ -52,3 +52,16 @@ https://www.gurux.fi/Gurux.DLMS.Client
 
 COSEM objects are described here:
 https://www.gurux.fi/Gurux.DLMS.Objects
+
+Certificate provisioning on Windows
+====================================
+
+The client example can generate P-256 keys and request certificates from the [Gurux certificate service](https://certificates.gurux.fi/). Use a test meter with Security Setup version 1, Security Suite 1 and permission to generate keys, request certificates, import and export them.
+
+```text
+Gurux.DLMS.Client.Example.Delphi.exe -h 127.0.0.1 -p 4059 -i WRAPPER -c 48 -s 1 -a High -P Gurux -N 0.0.43.0.0.255
+```
+
+**The `-N` option replaces the meter's signing and key agreement keys.** Run it from a private working directory. Existing files for the same system titles are overwritten.
+
+The client uses Windows CNG and CryptoAPI to generate two local keys and verify all four PKCS#10 requests. It submits the requests over HTTPS using WinHTTP. The client stores unencrypted PKCS#8 private keys in `Keys` and signed certificates in `Certificates`. The meter's private keys stay on the meter. After importing the certificates the client exports each by entity and by issuer and serial number and compares the bytes.

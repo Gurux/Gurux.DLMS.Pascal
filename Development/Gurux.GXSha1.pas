@@ -1,3 +1,30 @@
+{ --------------------------------------------------------------------------
+  Gurux Ltd
+
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
+
 unit Gurux.GXSha1;
 
 interface
@@ -19,6 +46,8 @@ TGXSHA1 = class
   class function final(data: TGXByteBuffer; digest: PCardinal; transforms: PCardinal): TBytes;
 
 public
+  /// Returns a new 20-octet digest. Consumes/mutates the caller-owned input
+  /// buffer; callers synchronize access when sharing that buffer.
   class function Encrypt(data: TGXByteBuffer): TBytes;
 end;
 
@@ -32,10 +61,10 @@ end;
 class function TGXSHA1.BLK(block: PCardinal; i: Cardinal): Cardinal;
 var p1, p2, p3, p4: PCardinal;
 begin
-  p1 := PCardinal(Cardinal(block) + ((i and 15) * SizeOf(Cardinal)));
-  p2 := PCardinal(Cardinal(block) + (((i + 13) and 15)* SizeOf(Cardinal)));
-  p3 := PCardinal(Cardinal(block) + (((i+2) and 15)* SizeOf(Cardinal)));
-  p4 := PCardinal(Cardinal(block) + (((i+8) and 15)* SizeOf(Cardinal)));
+  p1 := PCardinal(NativeUInt(block) + ((i and 15) * SizeOf(Cardinal)));
+  p2 := PCardinal(NativeUInt(block) + (((i + 13) and 15)* SizeOf(Cardinal)));
+  p3 := PCardinal(NativeUInt(block) + (((i+2) and 15)* SizeOf(Cardinal)));
+  p4 := PCardinal(NativeUInt(block) + (((i+8) and 15)* SizeOf(Cardinal)));
   p1^ := ROL((p2^ xor p4^ xor p3^ xor p1^), 1);
   Result:= p1^;
 end;
@@ -43,7 +72,7 @@ end;
 class procedure TGXSHA1.R0(block: PCardinal; v: Cardinal; w: PCardinal; x: Cardinal;y: Cardinal; z: PCardinal; i: Cardinal);
 var p1: PCardinal;
 begin
-  p1 := PCardinal(Cardinal(block) + (i * SizeOf(Cardinal)));
+  p1 := PCardinal(NativeUInt(block) + (i * SizeOf(Cardinal)));
   z^ := z^ + ((w^ and (x xor y)) xor y) + p1^ + $5a827999 + ROL(v, 5);
   w^ := ROL(w^, 30);
 end;
@@ -231,7 +260,7 @@ begin
     reply.Position := 0;
     reply.Size := 0;
     for pos := 0 to 4 do
-      reply.SetUInt32(PCardinal(Cardinal(digest) + (pos * SizeOf(Cardinal)))^);
+      reply.SetUInt32(PCardinal(NativeUInt(digest) + (pos * SizeOf(Cardinal)))^);
     Result := reply.ToArray();
   finally
     FreeAndNil(reply);

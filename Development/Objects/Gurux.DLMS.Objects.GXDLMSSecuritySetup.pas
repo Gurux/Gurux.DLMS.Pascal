@@ -1,42 +1,38 @@
-//
-// --------------------------------------------------------------------------
-//  Gurux Ltd
-//
-//
-//
-// Filename:        $HeadURL$
-//
-// Version:         $Revision$,
-//                  $Date$
-//                  $Author$
-//
-// Copyright (c) Gurux Ltd
-//
-//---------------------------------------------------------------------------
-//
-//  DESCRIPTION
-//
-// This file is a part of Gurux Device Framework.
-//
-// Gurux Device Framework is Open Source software; you can redistribute it
-// and/or modify it under the terms of the GNU General Public License
-// as published by the Free Software Foundation; version 2 of the License.
-// Gurux Device Framework is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-// See the GNU General Public License for more details.
-//
-// This code is licensed under the GNU General Public License v2.
-// Full text may be retrieved at http://www.gnu.org/licenses/gpl-2.0.txt
-//---------------------------------------------------------------------------
+{ --------------------------------------------------------------------------
+  Gurux Ltd
+
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
 
 unit Gurux.DLMS.Objects.GXDLMSSecuritySetup;
 
 interface
 
-uses GXCommon, SysUtils, Rtti, System.Generics.Collections,
+uses GXCommon, SysUtils, Rtti, Generics.Collections,
 Gurux.DLMS.SecurityPolicy, Gurux.DLMS.SecuritySuite,
-Gurux.DLMS.ObjectType, Gurux.DLMS.DataType, Gurux.DLMS.GXDLMSObject;
+Gurux.DLMS.ObjectType, Gurux.DLMS.DataType, Gurux.DLMS.GXDLMSObject,
+  Gurux.DLMS.Compatibility;
 
 type
 TGXDLMSSecuritySetup = class(TGXDLMSObject)
@@ -49,7 +45,7 @@ TGXDLMSSecuritySetup = class(TGXDLMSObject)
 
   constructor Create; overload;
   constructor Create(ln: string); overload;
-  constructor Create(ln: string; sn: System.UInt16); overload;
+  constructor Create(ln: string; sn: UInt16); overload;
 
   property SecurityPolicy: TSecurityPolicy read FSecurityPolicy write FSecurityPolicy;
 
@@ -76,6 +72,7 @@ TGXDLMSSecuritySetup = class(TGXDLMSObject)
 end;
 
 implementation
+uses Gurux.DLMS.KeyWrap, Gurux.DLMS.ErrorCode;
 
 constructor TGXDLMSSecuritySetup.Create;
 begin
@@ -93,7 +90,7 @@ begin
   inherited Create(TObjectType.otSecuritySetup, ln, 0);
 end;
 
-constructor TGXDLMSSecuritySetup.Create(ln: string; sn: System.UInt16);
+constructor TGXDLMSSecuritySetup.Create(ln: string; sn: UInt16);
 begin
   inherited Create(TObjectType.otSecuritySetup, ln, 0);
 end;
@@ -101,8 +98,8 @@ end;
 function TGXDLMSSecuritySetup.GetValues() : TArray<TValue>;
 begin
   Result := TArray<TValue>.Create(FLogicalName, Integer(FSecurityPolicy),
-            Integer(FSecuritySuite), TValue.From(FClientSystemTitle),
-            TValue.From(FServerSystemTitle));
+            Integer(FSecuritySuite), TValue.From<TBytes>(FClientSystemTitle),
+            TValue.From<TBytes>(FServerSystemTitle));
 end;
 
 function TGXDLMSSecuritySetup.GetAttributeIndexToRead(All: Boolean): TArray<Integer>;
@@ -172,7 +169,7 @@ function TGXDLMSSecuritySetup.GetValue(e: TValueEventArgs): TValue;
 begin
   if (e.Index = 1) then
   begin
-    Result := TValue.From(TGXDLMSObject.GetLogicalName(FLogicalName));
+    Result := TValue.From<TBytes>(TGXDLMSObject.GetLogicalName(FLogicalName));
   end
   else if e.Index = 2 Then
   begin
@@ -184,11 +181,11 @@ begin
   end
   else if e.Index = 4 Then
   begin
-    Result := TValue.From(FClientSystemTitle);
+    Result := TValue.From<TBytes>(FClientSystemTitle);
   end
   else if e.Index = 5 Then
   begin
-    Result := TValue.From(FServerSystemTitle);
+    Result := TValue.From<TBytes>(FServerSystemTitle);
   end
   else
     raise Exception.Create('GetValue failed. Invalid attribute index.');
@@ -221,10 +218,22 @@ begin
 end;
 
 function TGXDLMSSecuritySetup.Invoke(e: TValueEventArgs): TBytes;
+var Entry: TValue; Kind,I: Integer; Pending: array[0..3] of TBytes; Seen: array[0..3] of Boolean;
 begin
-  raise Exception.Create('Invoke failed. Invalid attribute index.');
+ Result:=nil;
+ if e.Index<>2 then begin e.Error:=TErrorCode.ecReadWriteDenied; Exit; end;
+ FillChar(Seen,SizeOf(Seen),0);
+ try
+  if not e.Parameters.IsArray or (e.Parameters.GetArrayLength=0) then raise EArgumentException.Create('Empty key transfer');
+  for Entry in e.Parameters.AsType<TGXValueArray> do begin
+   if Entry.GetArrayLength<>2 then raise EArgumentException.Create('Key entry structure');
+   Kind:=Entry.GetArrayElement(0).AsType<TValue>().AsInteger;
+   if (Kind<0) or (Kind>3) or Seen[Kind] then raise EArgumentException.Create('Invalid or duplicate key type');
+   Pending[Kind]:=UnwrapKey(FKek,Entry.GetArrayElement(1).AsType<TValue>().AsType<TBytes>); Seen[Kind]:=True;
+  end;
+  if Seen[0] then FGuek:=Pending[0]; if Seen[1] then FGbek:=Pending[1];
+  if Seen[2] then FGak:=Pending[2]; if Seen[3] then FKek:=Pending[3];
+ except on Ex: Exception do begin WriteLn(StdErr,'KEY TRANSFER: ',Ex.Message); Flush(StdErr); e.Error:=TErrorCode.ecReadWriteDenied; end; end;
 end;
 
 end.
-
-

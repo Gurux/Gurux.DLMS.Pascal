@@ -12,6 +12,7 @@ TGXAuthenticationMechanismName = class
   FMechanismId: TAuthentication;
 
   public
+  constructor Create;
   property JointIsoCtt: byte read FJointIsoCtt write FJointIsoCtt;
 
   property Country: byte read FCountry write FCountry;
@@ -28,5 +29,11 @@ TGXAuthenticationMechanismName = class
 
 end;
 implementation
+constructor TGXAuthenticationMechanismName.Create;
+begin
+ inherited Create; FJointIsoCtt:=2; FCountry:=16; FCountryName:=756;
+ FIdentifiedOrganization:=5; FDlmsUA:=8; FAuthenticationMechanismName:=2;
+end;
+
 
 end.

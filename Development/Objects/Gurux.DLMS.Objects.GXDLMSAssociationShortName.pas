@@ -1,43 +1,39 @@
-//
-// --------------------------------------------------------------------------
-//  Gurux Ltd
-//
-//
-//
-// Filename:        $HeadURL$
-//
-// Version:         $Revision$,
-//                  $Date$
-//                  $Author$
-//
-// Copyright (c) Gurux Ltd
-//
-//---------------------------------------------------------------------------
-//
-//  DESCRIPTION
-//
-// This file is a part of Gurux Device Framework.
-//
-// Gurux Device Framework is Open Source software; you can redistribute it
-// and/or modify it under the terms of the GNU General Public License
-// as published by the Free Software Foundation; version 2 of the License.
-// Gurux Device Framework is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-// See the GNU General Public License for more details.
-//
-// This code is licensed under the GNU General Public License v2.
-// Full text may be retrieved at http://www.gnu.org/licenses/gpl-2.0.txt
-//---------------------------------------------------------------------------
+{ --------------------------------------------------------------------------
+  Gurux Ltd
+
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
 
 unit Gurux.DLMS.Objects.GXDLMSAssociationShortName;
 
 interface
 
-uses GXCommon, SysUtils, Rtti, System.Generics.Collections,
+uses GXCommon, SysUtils, Rtti, Generics.Collections,
 Gurux.DLMS.ObjectType, Gurux.DLMS.DataType, Gurux.DLMS.GXDLMSObject,
 Gurux.DLMS.GXAttributeCollection,
-Gurux.DLMS.AccessMode, Gurux.DLMS.MethodAccessMode, GXByteBuffer;
+Gurux.DLMS.AccessMode, Gurux.DLMS.MethodAccessMode, GXByteBuffer,
+  Gurux.DLMS.Compatibility;
 
 type
 TGXDLMSAssociationShortName = class(TGXDLMSObject)
@@ -51,7 +47,7 @@ TGXDLMSAssociationShortName = class(TGXDLMSObject)
   destructor Destroy; override;
   constructor Create; overload;
   constructor Create(ln: string); overload;
-  constructor Create(ln: string; sn: System.UInt16); overload;
+  constructor Create(ln: string; sn: UInt16); overload;
 
   property ObjectList: TGXDLMSObjectCollection read FObjectList;
 
@@ -82,7 +78,7 @@ begin
   Create(ln, 0);
 end;
 
-constructor TGXDLMSAssociationShortName.Create(ln: string; sn: System.UInt16);
+constructor TGXDLMSAssociationShortName.Create(ln: string; sn: UInt16);
 begin
   inherited Create(TObjectType.otAssociationShortName, ln, sn);
   FObjectList := TGXDLMSObjectCollection.Create(False);
@@ -150,25 +146,25 @@ procedure TGXDLMSAssociationShortName.GetAccessRights(item : TGXDLMSObject; data
 var
   it : TGXDLMSAttributeSettings;
 begin
-  data.Add(Integer(TDataType.dtStructure));
-  data.Add(3);
+  data.SetUInt8(Integer(TDataType.dtStructure));
+  data.SetUInt8(3);
   TGXCommon.SetData(data, TDataType.dtUInt16, item.ShortName);
-  data.Add(Integer(TDataType.dtArray));
-  data.Add(item.FAttributes.Count);
+  data.SetUInt8(Integer(TDataType.dtArray));
+  TGXCommon.SetObjectCount(item.FAttributes.Count,data);
   for it in item.FAttributes do
   begin
-      data.Add(Integer(TDataType.dtStructure)); //attribute_access_item
-      data.Add(3);
+      data.SetUInt8(Integer(TDataType.dtStructure)); //attribute_access_item
+      data.SetUInt8(3);
       TGXCommon.SetData(data, TDataType.dtInt8, it.Index);
       TGXCommon.SetData(data, TDataType.dtEnum, Integer(it.Access));
       TGXCommon.SetData(data, TDataType.dtNone, Nil);
   end;
-  data.Add(Integer(TDataType.dtArray));
-  data.Add(item.FMethodAttributes.Count);
+  data.SetUInt8(Integer(TDataType.dtArray));
+  TGXCommon.SetObjectCount(item.FMethodAttributes.Count,data);
   for it in item.FMethodAttributes do
   begin
-      data.Add(Integer(TDataType.dtStructure)); //attribute_access_item
-      data.Add(2);
+      data.SetUInt8(Integer(TDataType.dtStructure)); //attribute_access_item
+      data.SetUInt8(2);
       TGXCommon.SetData(data, TDataType.dtInt8, it.Index);
       TGXCommon.SetData(data, TDataType.dtEnum, Integer(it.MethodAccess));
   end
@@ -205,13 +201,13 @@ var
 begin
   if (e.Index = 1) then
   begin
-    Result := TValue.From(TGXDLMSObject.GetLogicalName(FLogicalName));
+    Result := TValue.From<TBytes>(TGXDLMSObject.GetLogicalName(FLogicalName));
   end
   else if e.Index = 2 Then
   begin
     data := TGXByteBuffer.Create;
     try
-      data.Add(Integer(TDataType.dtArray));
+      data.SetUInt8(Integer(TDataType.dtArray));
       //Add count
       cnt := ObjectList.Count;
       TGXCommon.SetObjectCount(cnt, data);
@@ -219,8 +215,8 @@ begin
       begin
         for it in FObjectList do
         begin
-          data.Add(Integer(TDataType.dtStructure));
-          data.Add(4); //Count
+          data.SetUInt8(Integer(TDataType.dtStructure));
+          data.SetUInt8(4); //Count
           TGXCommon.SetData(data, TDataType.dtInt16, it.ShortName); //base address.
           TGXCommon.SetData(data, TDataType.dtUInt16, Integer(it.ObjectType)); //ClassID
           TGXCommon.SetData(data, TDataType.dtUInt8, 0); //Version
@@ -228,15 +224,15 @@ begin
         end;
         if FObjectList.FindBySN(ShortName) = Nil Then
         begin
-          data.Add(Integer(TDataType.dtStructure));
-          data.Add(4); //Count
+          data.SetUInt8(Integer(TDataType.dtStructure));
+          data.SetUInt8(4); //Count
           TGXCommon.SetData(data, TDataType.dtInt16, FShortName); //base address.
           TGXCommon.SetData(data, TDataType.dtUInt16, Integer(FObjectType)); //ClassID
           TGXCommon.SetData(data, TDataType.dtUInt8, 0); //Version
           TGXCommon.SetData(data, TDataType.dtOctetString, LogicalName); //LN
         end
       end;
-      Result := TValue.From(data.ToArray());
+      Result := TValue.From<TBytes>(data.ToArray());
     finally
       data.Free;
     end;
@@ -251,14 +247,14 @@ begin
 
     data := TGXByteBuffer.Create;
     try
-      data.Add(Integer(TDataType.dtArray));
+      data.SetUInt8(Integer(TDataType.dtArray));
       TGXCommon.SetObjectCount(cnt, data);
       for it in FObjectList do
         GetAccessRights(it, data);
 
       if Not lnExists Then
         GetAccessRights(Self, data);
-      Result := TValue.From(data.ToArray());
+      Result := TValue.From<TBytes>(data.ToArray());
     finally
       data.Free;
     end;
@@ -280,23 +276,23 @@ var
 begin
   for access in buff do
   begin
-      sn := access.GetArrayElement(0).AsType<TValue>.AsInteger;
+      sn := access.GetArrayElement(0).AsType<TValue>().AsInteger;
       obj := FObjectList.FindBySN(sn);
       if obj <> Nil Then
       begin
-        for it in access.GetArrayElement(1).AsType<TValue>.AsType<TArray<TValue>> do
+        for it in access.GetArrayElement(1).AsType<TValue>().AsType<TGXValueArray>() do
         begin
-          id := it.GetArrayElement(0).AsType<TValue>.AsInteger;
-          mode := it.GetArrayElement(1).AsType<TValue>.AsInteger;
+          id := it.GetArrayElement(0).AsType<TValue>().AsInteger;
+          mode := it.GetArrayElement(1).AsType<TValue>().AsInteger;
           obj.SetAccess(id, TAccessMode(mode));
         end;
         if access.GetArrayLength = 3 Then
-          for it in access.GetArrayElement(2).AsType<TValue>.AsType<TArray<TValue>> do
+          for it in access.GetArrayElement(2).AsType<TValue>().AsType<TGXValueArray>() do
           begin
-            id := it.GetArrayElement(0).AsType<TValue>.AsInteger;
-            tmp := it.GetArrayElement(1).AsType<TValue>;
+            id := it.GetArrayElement(0).AsType<TValue>().AsInteger;
+            tmp := it.GetArrayElement(1).AsType<TValue>();
             //If version is 0.
-            if tmp.IsType<Boolean> then
+            if (tmp.IsType<Boolean>()) then
             begin
                if tmp.AsBoolean then
                 mode := 1
@@ -329,12 +325,12 @@ begin
     FObjectList.Clear();
     if Not e.Value.IsEmpty Then
     begin
-      for item in e.Value.AsType<TArray<TValue>> do
+      for item in e.Value.AsType<TGXValueArray>() do
       begin
-        sn := item.GetArrayElement(0).AsType<TValue>.AsInteger and $FFFF;
-        //Skip tp := TObjectType(item.GetArrayElement(1).AsType<TValue>.AsInteger);
-        //Skip version := item.GetArrayElement(2).AsType<TValue>.AsInteger;
-        ln := TGXDLMSObject.toLogicalName(item.GetArrayElement(3).AsType<TValue>.AsType<TBytes>);
+        sn := (item.GetArrayElement(0).AsType<TValue>().AsInteger) and $FFFF;
+        //Skip tp := TObjectType(item.GetArrayElement(1).AsType<TValue>().AsInteger);
+        //Skip version := item.GetArrayElement(2).AsType<TValue>().AsInteger;
+        ln := TGXDLMSObject.toLogicalName(item.GetArrayElement(3).AsType<TValue>().AsType<TBytes>());
         obj := e.Settings.Objects.FindBySN(sn);
         if obj <> Nil Then
           FObjectList.Add(obj);
@@ -352,7 +348,7 @@ begin
       end
     end
     else
-      UpdateAccessRights(e.Value.AsType<TArray<TValue>>);
+      UpdateAccessRights(e.Value.AsType<TGXValueArray>());
   end
   else if e.Index = 4 Then
   else

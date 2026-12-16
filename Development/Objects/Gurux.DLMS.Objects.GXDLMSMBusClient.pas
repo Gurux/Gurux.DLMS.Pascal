@@ -1,34 +1,29 @@
-//
-// --------------------------------------------------------------------------
-//  Gurux Ltd
-//
-//
-//
-// Filename:        $HeadURL$
-//
-// Version:         $Revision$,
-//                  $Date$
-//                  $Author$
-//
-// Copyright (c) Gurux Ltd
-//
-//---------------------------------------------------------------------------
-//
-//  DESCRIPTION
-//
-// This file is a part of Gurux Device Framework.
-//
-// Gurux Device Framework is Open Source software; you can redistribute it
-// and/or modify it under the terms of the GNU General Public License
-// as published by the Free Software Foundation; version 2 of the License.
-// Gurux Device Framework is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-// See the GNU General Public License for more details.
-//
-// This code is licensed under the GNU General Public License v2.
-// Full text may be retrieved at http://www.gnu.org/licenses/gpl-2.0.txt
-//---------------------------------------------------------------------------
+{ --------------------------------------------------------------------------
+  Gurux Ltd
+
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
 
 unit Gurux.DLMS.Objects.GXDLMSMBusClient;
 
@@ -37,12 +32,13 @@ interface
 uses GXCommon,
 SysUtils,
 Rtti,
-System.Generics.Collections,
+Generics.Collections,
 Gurux.DLMS.ObjectType,
 Gurux.DLMS.DataType,
 Gurux.DLMS.GXDLMSObject,
 Gurux.DLMS.Objects.Enums.MBusEncryptionKeyStatus,
-GXByteBuffer;
+GXByteBuffer,
+  Gurux.DLMS.Compatibility;
 
 type
 TGXDLMSMBusClient = class(TGXDLMSObject)
@@ -60,9 +56,9 @@ TGXDLMSMBusClient = class(TGXDLMSObject)
   destructor Destroy;override;
   constructor Create; overload;
   constructor Create(ln: string); overload;
-  constructor Create(ln: string; sn: System.UInt16); overload;
+  constructor Create(ln: string; sn: UInt16); overload;
 
-  // Provides reference to an “M-Bus master port setup” object, used to configure
+  // Provides reference to an ï¿½M-Bus master port setupï¿½ object, used to configure
   // an M-Bus port, each interface allowing to exchange data with one or more
   // M-Bus slave devices
   property MBusPortReference: string read FMBusPortReference write FMBusPortReference;
@@ -104,22 +100,27 @@ end;
 
 implementation
 
+type
+  // Named specialization for Delphi/FPC constructor compatibility.
+  TGXMBusClientCollection1 = TList<TPair<string, string>>;
+
+
 constructor TGXDLMSMBusClient.Create;
 begin
   inherited Create(TObjectType.otMBusClient);
-  FCaptureDefinition := TList<TPair<string, string>>.Create();
+  FCaptureDefinition := TGXMBusClientCollection1.Create();
 end;
 
 constructor TGXDLMSMBusClient.Create(ln: string);
 begin
   inherited Create(TObjectType.otMBusClient, ln, 0);
-  FCaptureDefinition := TList<TPair<string, string>>.Create();
+  FCaptureDefinition := TGXMBusClientCollection1.Create();
 end;
 
-constructor TGXDLMSMBusClient.Create(ln: string; sn: System.UInt16);
+constructor TGXDLMSMBusClient.Create(ln: string; sn: UInt16);
 begin
   inherited Create(TObjectType.otMBusClient, ln, 0);
-  FCaptureDefinition := TList<TPair<string, string>>.Create();
+  FCaptureDefinition := TGXMBusClientCollection1.Create();
 end;
 
 destructor TGXDLMSMBusClient.Destroy;
@@ -141,7 +142,7 @@ begin
             FCaptureDefinition, FCapturePeriod,
             FPrimaryAddress, FIdentificationNumber, FManufacturerID,
             FDataHeaderVersion, DeviceType, AccessNumber,
-            FStatus, FAlarm, FConfiguration, TValue.From(FEncryptionKeyStatus));
+            FStatus, FAlarm, FConfiguration, TValue.From<TMBusEncryptionKeyStatus>(FEncryptionKeyStatus));
 end;
 
 function TGXDLMSMBusClient.GetAttributeIndexToRead(All: Boolean): TArray<Integer>;
@@ -243,8 +244,8 @@ var
   it : TPair<string, string>;
 begin
   case e.Index of
-  1: Result := TValue.From(TGXDLMSObject.GetLogicalName(FLogicalName));
-  2: Result := TValue.From(TGXDLMSObject.GetLogicalName(MBusPortReference));
+  1: Result := TValue.From<TBytes>(TGXDLMSObject.GetLogicalName(FLogicalName));
+  2: Result := TValue.From<TBytes>(TGXDLMSObject.GetLogicalName(MBusPortReference));
   3:
   begin
     buff := TGXByteBuffer.Create();
@@ -256,9 +257,9 @@ begin
         buff.SetUInt8(Integer(TDataType.dtStructure));
         buff.SetUInt8(2);
         TGXCommon.SetData(buff, TDataType.dtUInt8, it.Key);
-        TGXCommon.SetData(buff, TDataType.dtOctetString, TValue.From(TEncoding.ASCII.GetBytes(it.Value)));
+        TGXCommon.SetData(buff, TDataType.dtOctetString, TValue.From<TBytes>(TEncoding.ASCII.GetBytes(it.Value)));
       end;
-      Result := TValue.From(buff.ToArray());
+      Result := TValue.From<TBytes>(buff.ToArray());
     finally
       freeAndNil(buff);
     end;
@@ -295,11 +296,11 @@ begin
   else if e.Index = 3 Then
   begin
     FCaptureDefinition.Clear();
-    for it in e.Value.AsType<TArray<TValue>> do
+    for it in e.Value.AsType<TGXValueArray>() do
     begin
-      tmp := it.AsType<TArray<TValue>>();
-      FCaptureDefinition.Add(TPair<string, string>.Create(TGXCommon.ChangeType(tmp[0].AsType<TBytes>, TDataType.dtOctetString).ToString(),
-          TGXCommon.ChangeType(tmp[1].AsType<TBytes>, TDataType.dtOctetString).ToString()));
+      tmp := it.AsType<TGXValueArray>();
+      FCaptureDefinition.Add(TPair<string, string>.Create(TGXCommon.ChangeType(tmp[0].AsType<TBytes>(), TDataType.dtOctetString).ToString(),
+          TGXCommon.ChangeType(tmp[1].AsType<TBytes>(), TDataType.dtOctetString).ToString()));
     end;
   end
   else if e.Index = 4 Then

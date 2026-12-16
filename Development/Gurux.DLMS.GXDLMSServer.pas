@@ -1,42 +1,37 @@
-//
-// --------------------------------------------------------------------------
-//  Gurux Ltd
-// 
-//
-//
-// Filename:        $HeadURL$
-//
-// Version:         $Revision$,
-//                  $Date$
-//                  $Author$
-//
-// Copyright (c) Gurux Ltd
-//
-//---------------------------------------------------------------------------
-//
-//  DESCRIPTION
-//
-// This file is a part of Gurux Device Framework.
-//
-// Gurux Device Framework is Open Source software; you can redistribute it
-// and/or modify it under the terms of the GNU General Public License 
-// as published by the Free Software Foundation; version 2 of the License.
-// Gurux Device Framework is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of 
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. 
-// See the GNU General Public License for more details.
-//
-// This code is licensed under the GNU General Public License v2. 
-// Full text may be retrieved at http://www.gnu.org/licenses/gpl-2.0.txt
-//---------------------------------------------------------------------------
+{ --------------------------------------------------------------------------
+  Gurux Ltd
+
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
 
 unit Gurux.DLMS.GXDLMSServer;
 
 interface
-uses SysUtils, TypInfo, Rtti, Variants, System.Generics.Collections,
+uses SysUtils, TypInfo, Rtti, Variants, Generics.Collections,
 Gurux.DLMS.Authentication, Gurux.DLMS.Priority,
 Gurux.DLMS.ServiceClass, Gurux.DLMS.InterfaceType, Gurux.DLMS.GXHDLCSettings,
-Gurux.DLMS.GXDLMS, System.Math,
+Gurux.DLMS.GXDLMS, Math,
 Gurux.DLMS.DataType, Gurux.DLMS.RequestTypes,
 Gurux.DLMS.GXDLMSObject, Gurux.DLMS.ObjectType, GXAPDU,
 GXCommon, Gurux.DLMS.Command, Gurux.DLMS.GXDLMSException, Gurux.DLMS.ActionType,
@@ -60,7 +55,7 @@ Gurux.DLMS.SerialnumberCounter,
 Gurux.DLMS.GXDLMSGateway,
 Gurux.DLMS.ConnectionState,
 Gurux.DLMS.SetCommandType,
-System.DateUtils,
+DateUtils,
 Gurux.DLMS.ErrorCode,
 Gurux.DLMS.AccessServiceCommandType,
 Gurux.DLMS.GXDLMSAccessItem,
@@ -80,7 +75,8 @@ Gurux.DLMS.SNCommandHandler,
 Gurux.DLMS.GXDLMSServerNotifier,
 Gurux.DLMS.Service,
 Gurux.DLMS.Initiate,
-Gurux.DLMS.Enums.AcseServiceProvider;
+Gurux.DLMS.Enums.AcseServiceProvider,
+  Gurux.DLMS.Compatibility;
 
 type
   // GXDLMSServer
@@ -104,6 +100,8 @@ type
     function HandleGeneralBlockTransfer(data: TGXByteBuffer; sr: TGXServerReply; cipheredCommand: TCommand): Boolean;
     function GetItems: TGXDLMSObjectCollection;
   protected
+    function HandleService(cmd: TCommand; data: TGXByteBuffer; reply: TGXByteBuffer; cipheredCommand: TCommand): Boolean; virtual;
+  protected
     //Server settings.
     FSettings: TGXDLMSSettings;
     FInfo : TGXReplyData;
@@ -126,6 +124,8 @@ type
 
     // Wrapper settings.
     Wrapper: TGXDLMSTcpUdpSetup;
+
+    destructor Destroy; override;
 
     //Constructor.
     constructor Create();overload;
@@ -159,6 +159,15 @@ Gurux.DLMS.AssociationStatus,
 Gurux.DLMS.Objects.GXDLMSSecuritySetup,
 Gurux.DLMS.SecurityPolicy,
 Gurux.DLMS.SecuritySuite;
+
+function TGXDLMSServer.HandleService(cmd: TCommand; data: TGXByteBuffer; reply: TGXByteBuffer; cipheredCommand: TCommand): Boolean;
+begin Result := False; end;
+
+destructor TGXDLMSServer.Destroy;
+begin
+ FInfo.Free; FReplyData.Free; FReceivedData.Free; FTransaction.Free; FSettings.Free;
+ inherited;
+end;
 
 constructor TGXDLMSServer.Create();
 begin
@@ -320,47 +329,11 @@ begin
 end;
 
 function TGXDLMSServer.ReportError(cmd: TCommand; error: TErrorCode):TBytes;
-var
- ln:TGXDLMSLNParameters;
- sn: TGXDLMSSNParameters;
- bb: TGXByteBuffer;
 begin
-    case cmd of
-    TCommand.ReadRequest: cmd := TCommand.ReadResponse;
-    TCommand.WriteRequest: cmd := TCommand.WriteResponse;
-    TCommand.GetRequest: cmd := TCommand.GetResponse;
-    TCommand.SetRequest: cmd := TCommand.SetResponse;
-    TCommand.MethodRequest: cmd := TCommand.MethodResponse;
-    TCommand.GeneralSigning: cmd := TCommand.ExceptionResponse;
-    TCommand.GeneralCiphering: cmd := TCommand.ExceptionResponse;
-    TCommand.GeneralDedCiphering: cmd := TCommand.ExceptionResponse;
-    TCommand.GeneralGloCiphering: cmd := TCommand.ExceptionResponse;
-    end;
-    if FSettings.UseLogicalNameReferencing Then
-    begin
-      ln := TGXDLMSLNParameters.Create(FSettings, 0, cmd, 1, Nil, Nil, BYTE(error), FInfo.CipheredCommand);
-      try
-        TGXDLMS.GetLNPdu(ln, FReplyData);
-      finally
-        FreeAndNil(ln);
-      end;
-    end
-    else
-    begin
-      bb := TGXByteBuffer.Create();
-      try
-        bb.SetUInt8(BYTE(error));
-        sn := TGXDLMSSNParameters.Create(FSettings, cmd, 1, BYTE(error), Nil, bb);
-        try
-          TGXDLMS.GetSNPdu(sn, FReplyData);
-        finally
-          FreeAndNil(sn);
-        end;
-      finally
-        FreeAndNil(bb);
-      end;
-    end;
-    Result := AddPduToFrame(cmd, 0, FReplyData);
+ FReplyData.Clear;
+ if FSettings.InterfaceType=TInterfaceType.HDLC then FReplyData.SetArray(GXCommon.LLCReplyBytes);
+ FReplyData.SetArray(TBytes.Create($D8,1,1));
+ Result:=AddPduToFrame(TCommand.ExceptionResponse,0,FReplyData);
 end;
 
 function TGXDLMSServer.GetItems: TGXDLMSObjectCollection;
@@ -369,6 +342,7 @@ begin
 end;
 
 procedure TGXDLMSServer.Reset(AConnected: Boolean);
+var Counter: UInt32;
 begin
   FSettings.ProtocolVersion := '';
   // Reset Ephemeral keys.
@@ -394,7 +368,10 @@ begin
   if FSettings.Cipher <> Nil Then
   begin
     if Not AConnected Then
-      FSettings.Cipher.Reset()
+      begin
+        Counter:=FSettings.Cipher.InvocationCounter;
+        FSettings.Cipher.Reset(); FSettings.Cipher.InvocationCounter:=Counter;
+      end
     else
       FSettings.Cipher.Security := TSecurity.None;
   end;
@@ -430,6 +407,7 @@ begin
         FInfo.Clear();
         Exit;
       end;
+      on E: ESecurityError do begin FReceivedData.Clear; FInfo.Clear; sr.Reply:=nil; Exit; end;
       on E: Exception do
       begin
         FDataReceived := Now;
@@ -490,7 +468,7 @@ begin
           FInfo.Command := FTransaction.Command
         else if (FReplyData.Size = 0) Then
         begin
-          sr.Reply := TGXDLMS.GetHdlcFrame(FSettings, FSettings.ReceiverReady(), FReplyData);
+          sr.Reply := TGXDLMS.GetHdlcFrame(FSettings, FSettings.KeepAlive(), FReplyData);
           Exit;
         end;
       end;
@@ -501,7 +479,7 @@ begin
         begin
             elapsed := MilliSecondsBetween(Now, FDataReceived);
             //If inactivity time out is elapsed.
-            if elapsed >= Hdlc.InactivityTimeout Then
+            if elapsed >= Integer(Hdlc.InactivityTimeout) * 1000 Then
             begin
               Reset(false);
               Exit;
@@ -582,6 +560,11 @@ begin
       //Get next frame.
       frame := FSettings.NextSend(false);
     end;
+    if HandleService(cmd,data,FReplyData,cipheredCommand) then
+    begin
+      Result := AddPduToFrame(cmd,frame,FReplyData);
+      Exit;
+    end;
     case cmd of
       TCommand.AccessRequest:
           TGXDLMSLNCommandHandler.HandleAccessRequest(FSettings, Self, data, FReplyData, Nil, cipheredCommand);
@@ -644,8 +627,8 @@ begin
       TCommand.PingRequest:
           Exit;
       TCommand.None:
-          //Get next frame.
-          Exit;
+          // Send the remaining HDLC information field after an RR acknowledgement.
+          begin end;
       else
             raise Exception.Create('Invalid command.');
     end;
@@ -686,7 +669,7 @@ begin
     try
     begin
         ret := TGXAPDU.ParsePDU(FSettings, FSettings.Cipher, data, Nil);
-        if ret.IsType<TExceptionServiceError> Then
+        if (ret.IsType<TExceptionServiceError>()) Then
         begin
             if TGXDLMS.UseHdlc(FSettings.InterfaceType) Then
             begin
@@ -701,18 +684,18 @@ begin
             end;
             Exit;
         end;
-        if Not ret.IsType<TAcseServiceProvider> Then
+        if Not (ret.IsType<TAcseServiceProvider>()) Then
         begin
-            if ret.IsType<TApplicationContextName> Then
+            if (ret.IsType<TApplicationContextName>()) Then
             begin
                 name := ret.AsType<Integer>();
                 result := TAssociationResult.PermanentRejected;
-                ret := TValue.From(TSourceDiagnostic.ApplicationContextNameNotSupported);
+                ret := TValue.From<TSourceDiagnostic>(TSourceDiagnostic.ApplicationContextNameNotSupported);
             end
             else if FSettings.NegotiatedConformance = TConformance.cfNone Then
             begin
                 result := TAssociationResult.PermanentRejected;
-                ret := TValue.From(TSourceDiagnostic.NoReasonGiven);
+                ret := TValue.From<TSourceDiagnostic>(TSourceDiagnostic.NoReasonGiven);
                 error := TGXByteBuffer.Create();
                 error.SetUInt8($E);
                 error.SetUInt8(BYTE(TConfirmedServiceError.InitiateError));
@@ -723,18 +706,18 @@ begin
             else if FSettings.MaxPduSize < 64 Then
             begin
                 result := TAssociationResult.PermanentRejected;
-                ret := TValue.From(TSourceDiagnostic.NoReasonGiven);
+                ret := TValue.From<TSourceDiagnostic>(TSourceDiagnostic.NoReasonGiven);
                 error := TGXByteBuffer.Create();
                 error.SetUInt8($E);
                 error.SetUInt8(BYTE(TConfirmedServiceError.InitiateError));
                 error.SetUInt8(BYTE(TServiceError.Initiate));
                 error.SetUInt8(BYTE(TInitiate.PduSizeTooShort));
             end
-            else if FSettings.DLMSVersion <> 6 Then
+            else if FSettings.DLMSVersion < 6 Then
             begin
               FSettings.DLMSVersion := 6;
               result := TAssociationResult.PermanentRejected;
-              ret := TValue.From(TSourceDiagnostic.NoReasonGiven);
+              ret := TValue.From<TSourceDiagnostic>(TSourceDiagnostic.NoReasonGiven);
               error := TGXByteBuffer.Create();
               error.SetUInt8($E);
               error.SetUInt8(BYTE(TConfirmedServiceError.InitiateError));
@@ -744,12 +727,12 @@ begin
             else if ret.AsType<TSourceDiagnostic>() <> TSourceDiagnostic.None Then
             begin
               result := TAssociationResult.PermanentRejected;
-              ret := TValue.From(TSourceDiagnostic.ApplicationContextNameNotSupported);
+              ret := TValue.From<TSourceDiagnostic>(TSourceDiagnostic.ApplicationContextNameNotSupported);
               InvalidConnection(connectionInfo);
             end
             else
             begin
-              ret := TValue.From(ValidateAuthentication(FSettings.Authentication, FSettings.Password));
+              ret := TValue.From<TSourceDiagnostic>(ValidateAuthentication(FSettings.Authentication, FSettings.Password));
               if ret.AsType<TSourceDiagnostic>() <> TSourceDiagnostic.None Then
               begin
                   result := TAssociationResult.PermanentRejected;
@@ -757,9 +740,10 @@ begin
               end
               else if FSettings.Authentication > TAuthentication.atLow Then
               begin
+                  FSettings.IsAuthenticationRequired := True;
                   // If High authentication is used.
                   result := TAssociationResult.Accepted;
-                  ret := TValue.From(TSourceDiagnostic.AuthenticationRequired);
+                  ret := TValue.From<TSourceDiagnostic>(TSourceDiagnostic.AuthenticationRequired);
                   if FSettings.UseLogicalNameReferencing Then
                   begin
                       ln := TGXDLMSAssociationLogicalName(GetAssignedAssociation());
@@ -800,7 +784,7 @@ begin
               end;
           end;
         end
-        else if (result = TAssociationResult.Accepted) and (ret.AsType<Integer> <> 0) Then
+        else if (result = TAssociationResult.Accepted) and (ret.AsType<Integer>() <> 0) Then
         begin
             result := TAssociationResult.PermanentRejected;
         end;
@@ -808,8 +792,8 @@ begin
     except
     on e: TGXDLMSException do
     begin
-        result := TGXDLMSException(e).Result;
-        ret := TValue.From(TSourceDiagnostic(TGXDLMSException(e).Diagnostic));
+        result := e.Result;
+        ret := TValue.FromOrdinal(TypeInfo(TSourceDiagnostic), Ord(e.Diagnostic));
     end;
     end;
     if (FSettings.Authentication > TAuthentication.atLow) and Not FSettings.UseCustomChallenge Then
@@ -850,12 +834,12 @@ begin
     end;
     FReplyData.SetUInt8($63);
     //Len.
-    FReplyData.SetUInt8(Length(tmp) + 3);
+    FReplyData.SetUInt8(Length(tmp) + 7);
     FReplyData.SetUInt8($80);
     FReplyData.SetUInt8($01);
     FReplyData.SetUInt8($00);
     FReplyData.SetUInt8($BE);
-    FReplyData.SetUInt8(Length(tmp) + 1);
+    FReplyData.SetUInt8(Length(tmp) + 2);
     FReplyData.SetUInt8(4);
     FReplyData.SetUInt8(Length(tmp));
     FReplyData.SetArray(tmp);
@@ -863,6 +847,8 @@ begin
 
 procedure TGXDLMSServer.HandleSnrmRequest(data: TGXByteBuffer);
 begin
+  FSettings.Hdlc.MaxInfoTX:=128; FSettings.Hdlc.MaxInfoRX:=128;
+  FSettings.Hdlc.WindowSizeTX:=1; FSettings.Hdlc.WindowSizeRX:=1;
   TGXDLMS.ParseSnrmUaResponse(data, FSettings);
   Reset(true);
   if Hdlc <> Nil Then

@@ -1,39 +1,35 @@
-//
-// --------------------------------------------------------------------------
-//  Gurux Ltd
-// 
-//
-//
-// Filename:        $HeadURL$
-//
-// Version:         $Revision$,
-//                  $Date$
-//                  $Author$
-//
-// Copyright (c) Gurux Ltd
-//
-//---------------------------------------------------------------------------
-//
-//  DESCRIPTION
-//
-// This file is a part of Gurux Device Framework.
-//
-// Gurux Device Framework is Open Source software; you can redistribute it
-// and/or modify it under the terms of the GNU General Public License 
-// as published by the Free Software Foundation; version 2 of the License.
-// Gurux Device Framework is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of 
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. 
-// See the GNU General Public License for more details.
-//
-// This code is licensed under the GNU General Public License v2. 
-// Full text may be retrieved at http://www.gnu.org/licenses/gpl-2.0.txt
-//---------------------------------------------------------------------------
+{ --------------------------------------------------------------------------
+  Gurux Ltd
+
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
 
 unit GXByteBuffer;
 
 interface
-uses SysUtils, Rtti, System.Types;
+uses SysUtils, Rtti, Types,
+  Gurux.DLMS.Compatibility;
 
 const
   ARRAY_CAPACITY = 10;
@@ -114,7 +110,7 @@ public
   // index : Start index.
   // count : Byte count.
   // Result : Sub array.
-  function SubArray(index : Word; count : Word): TBytes;
+  function SubArray(index: Integer; count: Integer): TBytes;
 
   // Move content from source to destination.
   // srcPos : Source position.
@@ -429,7 +425,7 @@ end;
 // index : Start index.
 // count : Byte count.
 // Result : Sub array.
-function TGXByteBuffer.SubArray(index: Word; count: Word) : TBytes;
+function TGXByteBuffer.SubArray(index: Integer; count: Integer) : TBytes;
 begin
   SetLength(Result, count);
   if (count <> 0) then
@@ -834,20 +830,20 @@ procedure TGXByteBuffer.Add(value : TValue);
 begin
   if Not value.IsEmpty then
   begin
-    if value.IsType<TBytes> Then
-      SetArray(value.AsType<TBytes>)
-    else if value.IsType<Byte> Then
-      SetUInt8(value.AsType<Byte>)
-    else if value.IsType<ShortInt> Then
-      SetUInt8(value.AsType<ShortInt>)
-    else if value.IsType<Integer> Then
-      SetUInt32(value.AsType<Integer>)
-    else if value.IsType<ShortInt> Then
-      SetUInt64(value.AsType<ShortInt>)
-    else if value.IsType<String> Then
-      SetArray(TEncoding.ASCII.GetBytes(value.AsType<String>))
-    else if value.IsType<Boolean> Then
-      if value.AsType<Boolean> = True Then
+    if (value.IsType<TBytes>()) Then
+      SetArray(value.AsType<TBytes>())
+    else if (value.IsType<Byte>()) Then
+      SetUInt8(value.AsType<Byte>())
+    else if (value.IsType<ShortInt>()) Then
+      SetUInt8(value.AsType<ShortInt>())
+    else if (value.IsType<Integer>()) Then
+      SetUInt32(value.AsType<Integer>())
+    else if (value.IsType<ShortInt>()) Then
+      SetUInt64(value.AsType<ShortInt>())
+    else if (value.IsType<String>()) Then
+      SetArray(TEncoding.ASCII.GetBytes(value.AsType<String>()))
+    else if (value.IsType<Boolean>()) Then
+      if value.AsType<Boolean>() = True Then
         SetUInt8(1)
       else
         SetUInt8(0)

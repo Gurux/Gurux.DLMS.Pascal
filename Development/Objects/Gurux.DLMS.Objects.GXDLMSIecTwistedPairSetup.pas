@@ -1,34 +1,29 @@
-//
-// --------------------------------------------------------------------------
-//  Gurux Ltd
-//
-//
-//
-// Filename:        $HeadURL$
-//
-// Version:         $Revision$,
-//                  $Date$
-//                  $Author$
-//
-// Copyright (c) Gurux Ltd
-//
-//---------------------------------------------------------------------------
-//
-//  DESCRIPTION
-//
-// This file is a part of Gurux Device Framework.
-//
-// Gurux Device Framework is Open Source software; you can redistribute it
-// and/or modify it under the terms of the GNU General Public License
-// as published by the Free Software Foundation; version 2 of the License.
-// Gurux Device Framework is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-// See the GNU General Public License for more details.
-//
-// This code is licensed under the GNU General Public License v2.
-// Full text may be retrieved at http://www.gnu.org/licenses/gpl-2.0.txt
-//---------------------------------------------------------------------------
+{ --------------------------------------------------------------------------
+  Gurux Ltd
+
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
 
 unit Gurux.DLMS.Objects.GXDLMSIecTwistedPairSetup;
 
@@ -37,13 +32,14 @@ interface
 uses GXCommon,
 SysUtils,
 Rtti,
-System.Generics.Collections,
+Generics.Collections,
 Gurux.DLMS.ObjectType,
 Gurux.DLMS.DataType,
 Gurux.DLMS.GXDLMSObject,
 GXByteBuffer,
 Gurux.DLMS.Objects.Enums.IecTwistedPairSetupMode,
-Gurux.DLMS.BaudRate;
+Gurux.DLMS.BaudRate,
+  Gurux.DLMS.Compatibility;
 
 type
 TGXDLMSIecTwistedPairSetup = class(TGXDLMSObject)
@@ -62,7 +58,7 @@ TGXDLMSIecTwistedPairSetup = class(TGXDLMSObject)
 
   constructor Create; overload;
   constructor Create(ln: string); overload;
-  constructor Create(ln: string; sn: System.UInt16); overload;
+  constructor Create(ln: string; sn: UInt16); overload;
 
   // Working mode.
   property Mode: TIecTwistedPairSetupMode read FMode write FMode;
@@ -87,6 +83,13 @@ end;
 
 implementation
 
+type
+  // Named specialization for checked TValue boxing.
+  TGXIecTwistedPairSetupBoxed1 = TArray<UInt8>;
+  // Named specialization for checked TValue boxing.
+  TGXIecTwistedPairSetupBoxed2 = TArray<Int8>;
+
+
 constructor TGXDLMSIecTwistedPairSetup.Create;
 begin
   Create('0.0.23.0.0.255', 0);
@@ -97,15 +100,15 @@ begin
   Create(ln, 0);
 end;
 
-constructor TGXDLMSIecTwistedPairSetup.Create(ln: string; sn: System.UInt16);
+constructor TGXDLMSIecTwistedPairSetup.Create(ln: string; sn: UInt16);
 begin
   inherited Create(TObjectType.otIecTwistedPairSetup, ln, sn);
 end;
 
 function TGXDLMSIecTwistedPairSetup.GetValues() : TArray<TValue>;
 begin
-  Result := TArray<TValue>.Create(FLogicalName, TValue.From(FMode), TValue.From(FSpeed),
-            TValue.From(FPrimaryAddresses), TValue.From(FTabis));
+  Result := TArray<TValue>.Create(FLogicalName, TValue.From<TIecTwistedPairSetupMode>(FMode), TValue.From<TBaudRate>(FSpeed),
+            TValue.From<TGXIecTwistedPairSetupBoxed1>(FPrimaryAddresses), TValue.From<TGXIecTwistedPairSetupBoxed2>(FTabis));
 end;
 
 function TGXDLMSIecTwistedPairSetup.GetAttributeIndexToRead(All: Boolean): TArray<Integer>;
@@ -179,7 +182,7 @@ var
 begin
   if (e.Index = 1) then
   begin
-    Result := TValue.From(TGXDLMSObject.GetLogicalName(FLogicalName));
+    Result := TValue.From<TBytes>(TGXDLMSObject.GetLogicalName(FLogicalName));
   end
   else if e.Index = 2 Then
   begin
@@ -193,7 +196,7 @@ begin
   begin
     data := TGXByteBuffer.Create;
     try
-      data.Add(Integer(TDataType.dtArray));
+      data.SetUInt8(Integer(TDataType.dtArray));
       if PrimaryAddresses = Nil Then
       begin
         data.SetUInt8(0);
@@ -207,6 +210,7 @@ begin
           data.SetUInt8(it);
         end;
       end;
+      Result:=TValue.From<TBytes>(data.ToArray);
     finally
       data.Free;
     end;
@@ -215,7 +219,7 @@ begin
   begin
     data := TGXByteBuffer.Create;
     try
-      data.Add(Integer(TDataType.dtArray));
+      data.SetUInt8(Integer(TDataType.dtArray));
       if FTabis = Nil Then
       begin
         data.SetUInt8(0);
@@ -229,6 +233,7 @@ begin
           data.SetUInt8(it);
         end;
       end;
+      Result:=TValue.From<TBytes>(data.ToArray);
     finally
       data.Free;
     end;
@@ -258,7 +263,7 @@ begin
   else if e.Index = 4 Then
   try
     list1 := TList<UInt8>.Create;
-    for it in e.Value.AsType<TArray<TValue>> do
+    for it in e.Value.AsType<TGXValueArray>() do
       list1.Add((it.AsType<UInt8>()));
     FPrimaryAddresses := list1.ToArray;
   finally
@@ -267,7 +272,7 @@ begin
   else if e.Index = 5 Then
   try
     list2 := TList<Int8>.Create;
-    for it in e.Value.AsType<TArray<TValue>> do
+    for it in e.Value.AsType<TGXValueArray>() do
       list2.Add((it.AsType<Int8>()));
     FTabis := list2.ToArray;
   finally

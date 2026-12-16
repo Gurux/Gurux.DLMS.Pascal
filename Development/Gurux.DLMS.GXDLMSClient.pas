@@ -1,42 +1,38 @@
-//
-// --------------------------------------------------------------------------
-//  Gurux Ltd
-// 
-//
-//
-// Filename:        $HeadURL$
-//
-// Version:         $Revision$,
-//                  $Date$
-//                  $Author$
-//
-// Copyright (c) Gurux Ltd
-//
-//---------------------------------------------------------------------------
-//
-//  DESCRIPTION
-//
-// This file is a part of Gurux Device Framework.
-//
-// Gurux Device Framework is Open Source software; you can redistribute it
-// and/or modify it under the terms of the GNU General Public License 
-// as published by the Free Software Foundation; version 2 of the License.
-// Gurux Device Framework is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of 
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. 
-// See the GNU General Public License for more details.
-//
-// This code is licensed under the GNU General Public License v2. 
-// Full text may be retrieved at http://www.gnu.org/licenses/gpl-2.0.txt
-//---------------------------------------------------------------------------
+{ --------------------------------------------------------------------------
+  Gurux Ltd
 
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
+
+/// DLMS client framing, associations and object discovery.
 unit Gurux.DLMS.GXDLMSClient;
 
 interface
-uses SysUtils, TypInfo, Rtti, Variants, System.Generics.Collections,
+uses SysUtils, TypInfo, Rtti, Variants, Generics.Collections,
 Gurux.DLMS.Authentication, Gurux.DLMS.Priority,
 Gurux.DLMS.ServiceClass, Gurux.DLMS.InterfaceType, Gurux.DLMS.GXHDLCSettings,
-Gurux.DLMS.GXDLMS, System.Math,
+Gurux.DLMS.GXDLMS, Math,
 Gurux.DLMS.DataType, Gurux.DLMS.RequestTypes,
 Gurux.DLMS.GXDLMSObject, Gurux.DLMS.ObjectType, GXAPDU,
 GXCommon, Gurux.DLMS.Command, Gurux.DLMS.GXDLMSException, Gurux.DLMS.ActionType,
@@ -60,10 +56,11 @@ Gurux.DLMS.SerialnumberCounter,
 Gurux.DLMS.GXDLMSGateway,
 Gurux.DLMS.ConnectionState,
 Gurux.DLMS.SetCommandType,
-System.DateUtils,
+DateUtils,
 Gurux.DLMS.ErrorCode,
 Gurux.DLMS.AccessServiceCommandType,
-Gurux.DLMS.GXDLMSAccessItem;
+Gurux.DLMS.GXDLMSAccessItem,
+  Gurux.DLMS.Compatibility;
 
 type
   CaptureObject = TGXDLMSCaptureObject;
@@ -97,9 +94,9 @@ TGXDLMSClient = class (TInterfacedObject)
     procedure set_InterfaceType(Value: TInterfaceType);
     procedure set_ClientAddress(Value: Integer);
     procedure set_ServerAddress(Value: Integer);
-    function GetMaxReceivePDUSize: System.UInt16;
+    function GetMaxReceivePDUSize: UInt16;
     function get_UseLogicalNameReferencing: Boolean;
-    procedure set_MaxReceivePDUSize(Value: System.UInt16);
+    procedure set_MaxReceivePDUSize(Value: UInt16);
     procedure set_UseLogicalNameReferencing(Value: Boolean);
     // Functionality what server offers.
     function GetNegotiatedConformance : TConformance;
@@ -222,7 +219,7 @@ TGXDLMSClient = class (TInterfacedObject)
     // Generate Method (Action) request.
     function Method(name : Variant; ot : TObjectType; index : Integer; value : TValue; dt : TDataType) : TArray<TBytes>;overload;
     property Objects : TGXDLMSObjectCollection read Get_Objects;
-    property MaxReceivePDUSize: System.UInt16 read GetMaxReceivePDUSize write set_MaxReceivePDUSize default $FFFF;
+    property MaxReceivePDUSize: UInt16 read GetMaxReceivePDUSize write set_MaxReceivePDUSize default $FFFF;
     property UseLogicalNameReferencing: Boolean read get_UseLogicalNameReferencing write set_UseLogicalNameReferencing default False;
     property Password: TBytes read GetPassword write SetPassword;
     function GetKeepAlive() : TBytes;
@@ -275,7 +272,7 @@ TGXDLMSClient = class (TInterfacedObject)
     function UpdateValue(target: TGXDLMSObject; attributeIndex: Integer; value: TValue; columns: TList<TGXDLMSCaptureObject>) : TValue;overload;
 
     function GetValue(data: TGXByteBuffer; dt: TDataType): TValue; overload;
-  
+
     function CreateObject(ot : TObjectType): TGXDLMSObject;
 
     class function ChangeType(value: TBytes; tp: TDataType): TValue;static;
@@ -480,7 +477,7 @@ begin
   FSettings.Gateway := Value;
 end;
 
-function TGXDLMSClient.GetMaxReceivePDUSize: System.UInt16;
+function TGXDLMSClient.GetMaxReceivePDUSize: UInt16;
 begin
   Result := FSettings.MaxPduSize;
 end;
@@ -520,7 +517,7 @@ begin
   Result := FSettings.Objects;
 end;
 
-procedure TGXDLMSClient.set_MaxReceivePDUSize(Value: System.UInt16);
+procedure TGXDLMSClient.set_MaxReceivePDUSize(Value: UInt16);
 begin
   FSettings.MaxPduSize := value;
 end;
@@ -776,7 +773,7 @@ begin
   if (ManufacturerId = 'LGZ') and (FSettings.Authentication = TAuthentication.atHigh) Then
   begin
       challenge := EncryptLandisGyrHighLevelAuthentication(FSettings.Password, FSettings.StoCChallenge);
-      tmp := TValue.From(challenge);
+      tmp := TValue.From<TBytes>(challenge);
       if UseLogicalNameReferencing Then
           Result := Method('0.0.40.0.0.255', TObjectType.otAssociationLogicalName,
                       1, tmp, TDataType.dtOctetString)
@@ -800,7 +797,7 @@ begin
     bb.SetUInt8(Byte(TDataType.dtOctetString));
     TGXCommon.SetObjectCount(Length(challenge), bb);
     bb.SetArray(challenge);
-    tmp := TValue.From(bb.ToArray());
+    tmp := TValue.From<TBytes>(bb.ToArray());
     if UseLogicalNameReferencing Then
       Result := Method('0.0.40.0.0.255', TObjectType.otAssociationLogicalName,
                       1, tmp, TDataType.dtOctetString)
@@ -830,7 +827,7 @@ begin
   info := TGXDataInfo.Create();
   try
     equals := false;
-    value := TGXCommon.GetData(reply, info).AsType<TBytes>;
+    value := TGXCommon.GetData(reply, info).AsType<TBytes>();
   finally
     FreeAndNil(info);
   end;
@@ -904,8 +901,8 @@ begin
     data := TGXByteBuffer.Create();
     try
 
-      if value.IsType<TBytes> Then
-        data.SetArray(value.AsType<TBytes>)
+      if (value.IsType<TBytes>()) Then
+        data.SetArray(value.AsType<TBytes>())
       else if dt <> TDataType.dtNone Then
         TGXCommon.SetData(data, dt, value);
 
@@ -987,10 +984,10 @@ begin
     FreeAndNil(p);
   end;
   //If values is show as string, but send as byte array.
-  if value.IsType<string> and (dt = TDataType.dtOctetString) Then
+  if (value.IsType<string>()) and (dt = TDataType.dtOctetString) Then
   begin
     if item.GetUIDataType(index) = TDataType.dtString Then
-      value := TValue.From(TEncoding.ASCII.GetBytes(value.AsType<string>()));
+      value := TValue.From<TBytes>(TEncoding.ASCII.GetBytes(value.AsType<string>()));
   end;
   Result := Write(item.Name, value, dt, item.ObjectType, index);
 end;
@@ -1411,10 +1408,10 @@ begin
     if (Not accessRights.IsEmpty) then
     begin
         //access_rights: access_right
-        access := accessRights.AsType<TArray<TValue>>;
-        for attributeAccess in access[0].AsType<TArray<TValue>> do
+        access := accessRights.AsType<TGXValueArray>();
+        for attributeAccess in access[0].AsType<TGXValueArray>() do
         begin
-            tmp := attributeAccess.AsType<TArray<TValue>>;
+            tmp := attributeAccess.AsType<TGXValueArray>();
             id := tmp[0].AsInteger;
             mode := tmp[1].AsInteger;
             //With some meters id is negative.
@@ -1423,9 +1420,9 @@ begin
         end;
         if Length(access) < 1 then
         begin
-          for methodAccess in access[1].AsType<TArray<TValue>> do
+          for methodAccess in access[1].AsType<TGXValueArray>() do
           begin
-            tmp := methodAccess.AsType<TArray<TValue>>;
+            tmp := methodAccess.AsType<TGXValueArray>();
             id := tmp[0].AsInteger;
             //If version is 0.
             if tmp[0].IsType<Boolean> then
@@ -1447,8 +1444,8 @@ begin
 
     obj.Version := version;
 
-    if logicalName.IsType<TBytes> then
-      obj.LogicalName := TGXDLMSObject.ToLogicalName(logicalName.AsType<TBytes>)
+    if (logicalName.IsType<TBytes>()) then
+      obj.LogicalName := TGXDLMSObject.ToLogicalName(logicalName.AsType<TBytes>())
     else
       obj.LogicalName := logicalName.ToString();
 end;
@@ -1480,21 +1477,14 @@ begin
       if buff.Position = buff.Size Then
           break;
 
-      objects := TGXCommon.GetData(buff, info).AsType<TArray<TValue>>;
+      objects := TGXCommon.GetData(buff, info).AsType<TGXValueArray>();
       info.Clear();
       if Length(objects) <> 4 Then
         raise TGXDLMSException.Create('Invalid structure format.');
 
-      ot := objects[1].AsType<WORD>;
-      baseName := objects[0].AsType<WORD> and $FFFF;
-      comp := CreateDLMSObject(ot, objects[2].AsType<WORD>, baseName, objects[3], Nil);
-      try
-        if comp.ClassType = TGXDLMSObject Then
-          TGXCommon.Trace('Unknown object ' + ot.ToString + ' ' + objects[0].ToString());
-      except
-        comp.Free;
-        raise;
-      end;
+      ot := objects[1].AsType<WORD>();
+      baseName := (objects[0].AsType<WORD>()) and $FFFF;
+      comp := CreateDLMSObject(ot, objects[2].AsType<WORD>(), baseName, objects[3], Nil);
       comp.Parent := FSettings.Objects;
       if ((Not onlyKnownObjects) or (comp.ClassType <> TGXDLMSObject) and (Not ignoreInactiveObjects) or (comp.LogicalName <> '0.0.127.0.0.0')) then
         FSettings.Objects.Add(comp)
@@ -1532,21 +1522,13 @@ begin
     while (buff.Position <> buff.Size) and (cnt <> objectCnt) do
     begin
       info.Clear();
-      objects := TGXCommon.GetData(buff, info).AsType<TArray<TValue>>;
+      objects := TGXCommon.GetData(buff, info).AsType<TGXValueArray>();
       if Length(objects) <> 4 Then
         raise TGXDLMSException.Create('Invalid structure format.');
 
       objectCnt := objectCnt + 1;
-      ot := objects[0].AsType<WORD>;
-      comp := CreateDLMSObject(ot, objects[1].AsType<WORD>, 0, objects[2], objects[3]);
-      try
-        if comp.ClassType = TGXDLMSObject Then
-          TGXCommon.Trace('Unknown object ' + ot.toString() + ' ' +
-                    TGXDLMSObject.ToLogicalName(objects[2].AsType<TBytes>()));
-      except
-        comp.Free;
-        raise;
-      end;
+      ot := objects[0].AsType<WORD>();
+      comp := CreateDLMSObject(ot, objects[1].AsType<WORD>(), 0, objects[2], objects[3]);
       comp.Parent := FSettings.Objects;
       if ((onlyKnownObjects and (comp.ClassType = TGXDLMSObject)) or (ignoreInactiveObjects and (comp.LogicalName = '0.0.127.0.0.0'))) then
         FreeAndNil(comp)
@@ -1601,7 +1583,7 @@ function TGXDLMSClient.ReadRowsByRange(
   endTime : TGXDateTime;
   columns: TList<TGXDLMSCaptureObject>) : TArray<TBytes>;
 begin
-  Result := ReadRowsByRange(pg, TValue.From(startTime), TValue.From(endTime), columns);
+  Result := ReadRowsByRange(pg, TValue.From<TGXDateTime>(startTime), TValue.From<TGXDateTime>(endTime), columns);
 end;
 
 function TGXDLMSClient.ReadRowsByRange(
@@ -1610,7 +1592,7 @@ function TGXDLMSClient.ReadRowsByRange(
   endTime : TDateTime;
   columns: TList<TGXDLMSCaptureObject>) : TArray<TBytes>;
 begin
-  Result := ReadRowsByRange(pg, TValue.From(startTime), TValue.From(endTime), columns);
+  Result := ReadRowsByRange(pg, TValue.From<TDateTime>(startTime), TValue.From<TDateTime>(endTime), columns);
 end;
 
 function TGXDLMSClient.ReadRowsByRange(
@@ -1667,7 +1649,7 @@ begin
     buff.SetUInt8($04);
     // CI
     TGXCommon.SetData(buff, TDataType.dtUInt16, WORD(ot));
-    TGXCommon.SetData(buff, TDataType.dtOctetString, TValue.From(ln));
+    TGXCommon.SetData(buff, TDataType.dtOctetString, TValue.From<LogicalName>(ln));
     // Add attribute index.                            1
     TGXCommon.SetData(buff, TDataType.dtInt8, 2);
     // Add data index.
@@ -1683,16 +1665,16 @@ begin
     begin
       TGXDateTime.ToUnixTime(startTime.AsType<TGXDateTime>());
       // Add start time.
-      if startTime.IsType<TGXDateTime> then
-        TGXCommon.SetData(buff, TDataType.dtUInt32, TValue.From(TGXDateTime.ToUnixTime(startTime.AsType<TGXDateTime>())))
+      if (startTime.IsType<TGXDateTime>()) then
+        TGXCommon.SetData(buff, TDataType.dtUInt32, TValue.From<Int64>(TGXDateTime.ToUnixTime(startTime.AsType<TGXDateTime>())))
       else
-        TGXCommon.SetData(buff, TDataType.dtUInt32, TValue.From(DateTimeToUnix(startTime.AsType<TDateTime>())));
+        TGXCommon.SetData(buff, TDataType.dtUInt32, TValue.From<Int64>(DateTimeToUnix(startTime.AsType<TDateTime>())));
 
       // Add end time.
-      if endTime.IsType<TGXDateTime> then
-        TGXCommon.SetData(buff, TDataType.dtUInt32, TValue.From(TGXDateTime.ToUnixTime(endTime.AsType<TGXDateTime>())))
+      if (endTime.IsType<TGXDateTime>()) then
+        TGXCommon.SetData(buff, TDataType.dtUInt32, TValue.From<Int64>(TGXDateTime.ToUnixTime(endTime.AsType<TGXDateTime>())))
       else
-        TGXCommon.SetData(buff, TDataType.dtUInt32, TValue.From(DateTimeToUnix(endTime.AsType<TDateTime>())));
+        TGXCommon.SetData(buff, TDataType.dtUInt32, TValue.From<Int64>(DateTimeToUnix(endTime.AsType<TDateTime>())));
     end;
     // Add array of read columns.
     buff.SetUInt8(Byte(TDataType.dtArray));
@@ -1711,7 +1693,7 @@ begin
         TGXCommon.SetData(buff, TDataType.dtUInt16, WORD(it.Target.ObjectType));
         // LN
         ln := TGXCommon.LogicalNameToBytes(it.Target.LogicalName);
-        TGXCommon.SetData(buff, TDataType.dtOctetString, TValue.From(ln));
+        TGXCommon.SetData(buff, TDataType.dtOctetString, TValue.From<LogicalName>(ln));
         // Add attribute index.
         TGXCommon.SetData(buff, TDataType.dtInt8, it.AttributeIndex);
         // Add data index.
@@ -1811,9 +1793,10 @@ var
   dt: TDataType;
   e: TValueEventArgs;
 begin
-  if Not value.IsEmpty then
+  // Preserve the model's declared type for structures and arrays.
+  if not value.IsEmpty and (target.GetDataType(attributeIndex) = TDataType.dtNone) then
     target.SetDataType(attributeIndex, TGXCommon.GetDLMSDataType(value));
-  if value.IsType<TBytes> Then
+  if (value.IsType<TBytes>()) Then
   begin
     tmp := value.asType<TBytes>;
     dt := target.GetUIDataType(attributeIndex);
@@ -1849,7 +1832,7 @@ begin
   begin
     e := TValueEventArgs.Create(FSettings, it.Key, it.Value, 0, Nil);
     try
-      e.Value := values[pos].AsType<TValue>;
+      e.Value := values[pos].AsType<TValue>();
       it.Key.SetValue(e);
       pos := pos + 1;
     finally
@@ -1865,8 +1848,8 @@ begin
   info := TGXDataInfo.Create();
   try
     Result := TGXCommon.GetData(data, info);
-    if (Result.IsType<TBytes>) and (dt <> TDataType.dtNone) Then
-      Result := TGXDLMSClient.ChangeType(Result.AsType<TBytes>, dt);
+    if ((Result.IsType<TBytes>())) and (dt <> TDataType.dtNone) Then
+      Result := TGXDLMSClient.ChangeType(Result.AsType<TBytes>(), dt);
   finally
     FreeAndNil(info);
   end;

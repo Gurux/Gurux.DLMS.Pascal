@@ -1,42 +1,37 @@
-//
-// --------------------------------------------------------------------------
-//  Gurux Ltd
-//
-//
-//
-// Filename:        $HeadURL$
-//
-// Version:         $Revision$,
-//                  $Date$
-//                  $Author$
-//
-// Copyright (c) Gurux Ltd
-//
-//---------------------------------------------------------------------------
-//
-//  DESCRIPTION
-//
-// This file is a part of Gurux Device Framework.
-//
-// Gurux Device Framework is Open Source software; you can redistribute it
-// and/or modify it under the terms of the GNU General Public License
-// as published by the Free Software Foundation; version 2 of the License.
-// Gurux Device Framework is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-// See the GNU General Public License for more details.
-//
-// This code is licensed under the GNU General Public License v2.
-// Full text may be retrieved at http://www.gnu.org/licenses/gpl-2.0.txt
-//---------------------------------------------------------------------------
+{ --------------------------------------------------------------------------
+  Gurux Ltd
+
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
 
 unit Gurux.DLMS.Objects.GXDLMSIp4Setup;
 
 interface
 
-uses GXCommon, SysUtils, Rtti, System.Generics.Collections,
+uses GXCommon, SysUtils, Rtti, Generics.Collections,
 Gurux.DLMS.ObjectType, Gurux.DLMS.DataType, Gurux.DLMS.GXDLMSObject, GXByteBuffer,
-IdGlobal;
+  Gurux.DLMS.Compatibility;
 
 type
 
@@ -98,7 +93,7 @@ TGXDLMSIp4Setup = class(TGXDLMSObject)
 
   constructor Create; overload;
   constructor Create(ln: string); overload;
-  constructor Create(ln: string; sn: System.UInt16); overload;
+  constructor Create(ln: string; sn: UInt16); overload;
 
   property DataLinkLayerReference: string read FDataLinkLayerReference write FDataLinkLayerReference;
 
@@ -133,6 +128,13 @@ end;
 
 implementation
 
+type
+  // Named specialization for checked TValue boxing.
+  TGXIp4SetupBoxed1 = TArray<String>;
+  // Named specialization for checked TValue boxing.
+  TGXIp4SetupBoxed2 = TArray<TGXDLMSIp4SetupIpOption>;
+
+
 constructor TGXDLMSIp4Setup.Create;
 begin
   Create('', 0);
@@ -143,7 +145,7 @@ begin
   Create(ln, 0);
 end;
 
-constructor TGXDLMSIp4Setup.Create(ln: string; sn: System.UInt16);
+constructor TGXDLMSIp4Setup.Create(ln: string; sn: UInt16);
 begin
   inherited Create(TObjectType.otIp4Setup, ln, 0);
 end;
@@ -161,7 +163,7 @@ end;
 function TGXDLMSIp4Setup.GetValues() : TArray<TValue>;
 begin
   Result := TArray<TValue>.Create(FLogicalName, FDataLinkLayerReference, FIPAddress,
-                Tvalue.From(FMulticastIPAddress), Tvalue.From(FIPOptions), FSubnetMask, FGatewayIPAddress,
+                TValue.From<TGXIp4SetupBoxed1>(FMulticastIPAddress), TValue.From<TGXIp4SetupBoxed2>(FIPOptions), FSubnetMask, FGatewayIPAddress,
                 FUseDHCP, FPrimaryDNSAddress, FSecondaryDNSAddress );
 end;
 
@@ -243,11 +245,11 @@ var
 begin
   if e.Index = 1 then
   begin
-    Result := TValue.From(TGXDLMSObject.GetLogicalName(FLogicalName));
+    Result := TValue.From<TBytes>(TGXDLMSObject.GetLogicalName(FLogicalName));
   end
   else if e.Index = 2 then
   begin
-    Result := TValue.From(TGXDLMSObject.GetLogicalName(FDataLinkLayerReference));
+    Result := TValue.From<TBytes>(TGXDLMSObject.GetLogicalName(FDataLinkLayerReference));
   end
   else if e.Index = 3 then
   begin
@@ -271,7 +273,7 @@ begin
           TGXCommon.SetData(data, TDataType.dtUInt32, FromAddressString(s));
         end;
       end;
-      Result := TValue.From(data.ToArray());
+      Result := TValue.From<TBytes>(data.ToArray());
     finally
       data.Free;
     end;
@@ -283,21 +285,21 @@ begin
       data.SetUInt8(Integer(TDataType.dtArray));
       if FIPOptions = Nil Then
       begin
-          data.Add(1);
+          data.SetUInt8(0);
       end
       else
       begin
         TGXCommon.SetObjectCount(Length(FIPOptions), data);
         for it in IPOptions do
         begin
-            data.Add(Integer(TDataType.dtStructure));
-            data.Add(3);
+            data.SetUInt8(Integer(TDataType.dtStructure));
+            data.SetUInt8(3);
             TGXCommon.SetData(data, TDataType.dtUInt8, Integer(it.&Type));
             TGXCommon.SetData(data, TDataType.dtUInt8, it.Length);
-            TGXCommon.SetData(data, TDataType.dtOctetString, Tvalue.From(it.Data));
+            TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From<TBytes>(it.Data));
         end
       end;
-      Result := TValue.From(data.ToArray());
+      Result := TValue.From<TBytes>(data.ToArray());
     finally
       data.Free;
     end;
@@ -340,13 +342,11 @@ function TGXDLMSIp4Setup.FromAddressString(value: String): LongWord;
 var
   items: TArray<string>;
 begin
+  if value='' then Exit(0);
   items := value.Split(['.']);
   if Length(items) <> 4 Then
       raise EArgumentException.Create('Invalid IP address.');
-  Result := StrToInt(items[3]);
-  Result := Result + StrToInt(items[2]) shl 8;
-  Result := Result + StrToInt(items[1]) shl 16;
-  Result := Result + StrToInt(items[0]) shl 24;
+  Result := UInt32(StrToInt(items[3])) or (UInt32(StrToInt(items[2])) shl 8) or (UInt32(StrToInt(items[1])) shl 16) or (UInt32(StrToInt(items[0])) shl 24);
 end;
 
 procedure TGXDLMSIp4Setup.SetValue(e: TValueEventArgs);
@@ -374,7 +374,7 @@ begin
     try
       if Not e.Value.IsEmpty Then
       begin
-        for it in e.Value.AsType<TArray<TValue>> do
+        for it in e.Value.AsType<TGXValueArray>() do
         begin
           data1.Add(ToAddressString(it));
         end
@@ -390,13 +390,13 @@ begin
     try
       if Not e.Value.IsEmpty Then
       begin
-        for it in e.Value.AsType<TArray<TValue>> do
+        for it in e.Value.AsType<TGXValueArray>() do
         begin
           item := TGXDLMSIp4SetupIpOption.Create;
           try
-            item.&Type := TGXDLMSIp4SetupIpOptionType(it.GetArrayElement(0).AsType<TValue>.AsInteger);
-            item.Length := it.GetArrayElement(1).AsType<TValue>.AsInteger;
-            item.Data := it.GetArrayElement(2).AsType<TValue>.AsType<TBytes>;
+            item.&Type := TGXDLMSIp4SetupIpOptionType(it.GetArrayElement(0).AsType<TValue>().AsInteger);
+            item.Length := it.GetArrayElement(1).AsType<TValue>().AsInteger;
+            item.Data := it.GetArrayElement(2).AsType<TValue>().AsType<TBytes>();
             except
             item.Free;
             raise;

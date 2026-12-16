@@ -35,10 +35,10 @@ unit GXProgram;
 interface
 
 //This class implements DLMS client example.
-uses System.Generics.Collections, DateUtils, Classes, System.SysUtils, Rtti,
-  ScktComp, TypInfo, Variants, ActiveX,
+uses Generics.Collections, DateUtils, Classes, SysUtils, Rtti,
+  {$IFDEF FPC}SSockets,{$ELSE}ScktComp, ActiveX,{$ENDIF} TypInfo, Variants,
   Gurux.DLMS.DataType,
-  GXByteBuffer,
+  GXByteBuffer, GXSerialPort,
   Gurux.DLMS.GXDLMSCaptureObject,
   Gurux.DLMS.GXDLMSObject,
   Gurux.DLMS.Secure.GXDLMSSecureClient,
@@ -65,14 +65,16 @@ uses System.Generics.Collections, DateUtils, Classes, System.SysUtils, Rtti,
   Gurux.DLMS.SecuritySuite,
   Gurux.DLMS.Objects.GXDLMSData,
   Gurux.DLMS.AccessServiceCommandType,
-  Gurux.DLMS.GXDLMSAccessItem;
+  Gurux.DLMS.GXDLMSAccessItem, Gurux.DLMS.Compatibility;
 
 type
 TGXProgram = class
   FInvocationCounter: string;
+  FProposedPdu: UInt16;
   WaitTime : Integer;
   FTrace: TTraceLevel;
-  socket : TClientSocket;
+  FSerial: TGXSerialPort;
+  socket : {$IFDEF FPC}TInetSocket{$ELSE}TClientSocket{$ENDIF};
   Client : TGXDLMSSecureClient;
   class procedure WriteValue(line : string);
   procedure WriteTrace(line : string);
@@ -102,6 +104,7 @@ TGXProgram = class
     ATrace: TTraceLevel;
     ASecurity: TSecurity;
     ASecuritySuite: TSecuritySuite;
+    AUseV44: Boolean; AInitialCounter: LongWord;
     AInvocationCounter: string;
     AAutoIncreaseInvokeID: Boolean;
     GbtWindowSize: BYTE;
@@ -110,7 +113,7 @@ TGXProgram = class
     ManufacturerId: string;
     SystemTitle : TBytes;
     AuthenticationKey : TBytes;
-    BlockCipherKey : TBytes);
+    BlockCipherKey : TBytes; ASerialPort: string = '');
 
   procedure UpdateFrameCounter();
   procedure InitializeConnection();
@@ -142,9 +145,13 @@ implementation
 
 destructor TGXProgram.Destroy;
 begin
-  Close();
-  FreeAndNil(Client);
-  inherited;
+  try
+    Close();
+  finally
+    FreeAndNil(FSerial);
+    FreeAndNil(Client);
+    inherited;
+  end;
 end;
 
 
@@ -155,7 +162,8 @@ begin
   WriteLn(' -h \t host name or IP address.');
   WriteLn(' -p \t port number or name (Example: 1000).');
   WriteLn(' -S \t serial port.');
-  WriteLn(' -i Used communication interface. Ex. -i WRAPPER.');
+  WriteLn(' -N <Security Setup LN> Generate and import P-256 certificates (Windows).');
+  WriteLn(' -i Used communication interface. Use -S COM13 -i HdlcWithModeE for an optical port.');
   WriteLn(' -a \t Authentication (None, Low, High).');
   WriteLn(' -P \t Password for authentication.');
   WriteLn(' -c \t Client address. (Default: 16)');
@@ -166,6 +174,8 @@ begin
   WriteLn(' -t [Error, Warning, Info, Verbose] Trace messages.');
   WriteLn(' -g "0.0.1.0.0.255:1; 0.0.1.0.0.255:2" Get selected object(s) with given attribute index.');
   WriteLn(' -C \t Security Level. (None, Authentication, Encrypted, AuthenticationEncryption)');
+  WriteLn('-Z v44   Enable V.44 compression');
+  WriteLn('-F       Initial invocation counter (default: 1).');
   WriteLn('-V \t Security Suite version. (Default: Suite0). (Suite0, Suite1 or Suite2)');
   WriteLn(' -v \t Invocation counter data object Logical Name. Ex. 0.0.43.1.0.255');
   WriteLn(' -I \t Auto increase invoke ID');
@@ -202,6 +212,7 @@ constructor TGXProgram.Create(AUseLogicalNameReferencing : Boolean;
     ATrace: TTraceLevel;
     ASecurity: TSecurity;
     ASecuritySuite: TSecuritySuite;
+    AUseV44: Boolean; AInitialCounter: LongWord;
     AInvocationCounter: string;
     AAutoIncreaseInvokeID: Boolean;
     GbtWindowSize: BYTE;
@@ -210,7 +221,7 @@ constructor TGXProgram.Create(AUseLogicalNameReferencing : Boolean;
     ManufacturerId: string;
     SystemTitle : TBytes;
     AuthenticationKey : TBytes;
-    BlockCipherKey : TBytes);
+    BlockCipherKey : TBytes; ASerialPort: string);
 begin
   FInvocationCounter := AInvocationCounter;
   WaitTime := 5000;
@@ -223,11 +234,23 @@ begin
     DeleteFile('LogFile.txt');
 
 
-  socket := TClientSocket.Create(Nil);
+  // The IEC sign-on is a serial media operation. DLMS uses HDLC after the switch.
+  if ASerialPort <> '' then
+  begin
+    FSerial := TGXSerialPort.Create(ASerialPort, AIntefaceType = TInterfaceType.HdlcWithModeE, WaitTime);
+    AIntefaceType := TInterfaceType.HDLC;
+  end;
   Client := TGXDLMSSecureClient.Create(AUseLogicalNameReferencing, AClientAddress, AServerAddress,
             AAuthentication, APassword, AIntefaceType);
   Client.Ciphering.Security := ASecurity;
   Client.Ciphering.SecuritySuite := ASecuritySuite;
+  Client.Ciphering.InvocationCounter := AInitialCounter;
+  Client.UseProtectedRelease := ASecurity <> TSecurity.None;
+  {$IFDEF USE_COMPRESSION}
+  Client.Ciphering.UseCompression := AUseV44;
+  {$ELSE}
+  if AUseV44 then raise Exception.Create('Rebuild with USE_COMPRESSION');
+  {$ENDIF}
   if SystemTitle <> Nil then
     Client.Ciphering.SystemTitle := SystemTitle;
   if AuthenticationKey <> Nil then
@@ -242,13 +265,23 @@ begin
   Client.HdlcSettings.MaxInfoTX := MaxInfo;
   Client.HdlcSettings.MaxInfoRX := MaxInfo;
   Client.ManufacturerId := ManufacturerId;
-  socket.Host := AHost;
-  socket.Port := APort;
-  ///////////////////////////////////////////////////////
-  socket.Socket.ClientType := TClientType.ctBlocking;
-  socket.Open;
+  if FSerial = nil then
+  begin
+    {$IFDEF FPC}
+    socket := TInetSocket.Create(AHost, APort);
+    socket.IOTimeout := WaitTime;
+    {$ELSE}
+    socket := TClientSocket.Create(Nil);
+    socket.Host := AHost;
+    socket.Port := APort;
+    ///////////////////////////////////////////////////////
+    socket.Socket.ClientType := TClientType.ctBlocking;
+    socket.Open;
+    {$ENDIF}
+  end;
   if FTrace > TTraceLevel.tlWarning Then
     writeln('Connected.');
+  FProposedPdu := Client.MaxReceivePDUSize;
   InitializeConnection;
 end;
 
@@ -272,6 +305,7 @@ begin
 end;
 
 procedure TGXProgram.ReadScalerAndUnits;
+type TReadPair = TPair<TGXDLMSObject, Integer>;
 var
   list: TList<TPair<TGXDLMSObject, Integer>>;
   accessList: TList<TGXDLMSAccessItem> ;
@@ -279,7 +313,8 @@ var
   it: TGXDLMSObject;
 begin
   tmp := Client.Objects.GetObjects([TObjectType.otRegister, TObjectType.otDemandRegister, TObjectType.otExtendedRegister]);
-  if Integer(Client.NegotiatedConformance) and Integer(TConformance.cfAccess) <> 0 Then
+  if (Client.Ciphering.Security = TSecurity.None) and
+      ((Integer(Client.NegotiatedConformance) and Integer(TConformance.cfAccess)) <> 0) Then
   begin
     accessList:= TList<TGXDLMSAccessItem>.Create;
     for it in tmp do
@@ -297,7 +332,7 @@ begin
   try
     if Integer(Client.NegotiatedConformance) and Integer(TConformance.cfMultipleReferences) <> 0 Then
     begin
-      list := TList<TPair<TGXDLMSObject, Integer>>.Create();
+      list := TList<TReadPair>.Create();
       for it in tmp do
       begin
       if (it is TGXDLMSRegister) or (it is TGXDLMSExtendedRegister) then
@@ -461,6 +496,7 @@ begin
     for pos in it.GetAttributeIndexToRead(true) do
     begin
       try
+        if (it.GetAccess(pos) = TAccessMode.NoAccess) or ((it is TGXDLMSAssociationLogicalName) and (pos = 7)) then Continue;
         val := Read(it, pos);
         if FTrace > TTraceLevel.tlWarning Then
           WriteValue('Index: ' + IntToStr(pos) + ' Value: ' + GetValueAsString(val));
@@ -601,6 +637,21 @@ begin
 end;
 
 class function TGXProgram.GetValueAsString(value : TValue) : string;
+{$IFDEF FPC}
+var I: Integer;
+begin
+  if value.IsEmpty then Exit('Null');
+  if value.IsType<TBytes> then Exit(TGXByteBuffer.ToHexString(value.AsType<TBytes>));
+  if value.IsObject then Exit(value.AsType<TObject>().ToString);
+  if not value.IsArray then Exit(value.ToString);
+  Result := '';
+  for I := 0 to value.GetArrayLength - 1 do
+  begin
+    if I <> 0 then Result := Result + ', ';
+    Result := Result + GetValueAsString(value.GetArrayElement(I));
+  end;
+end;
+{$ELSE}
 var
   pos : Integer;
   it : TValue;
@@ -638,7 +689,7 @@ begin
     end
     else
     begin
-      if value.TypeData.OrdType = System.TypInfo.otUByte Then
+      if value.TypeData.OrdType = TypInfo.otUByte Then
       begin
         bytes := TBytes.Create();
         SetLength(bytes, value.GetArrayLength);
@@ -672,6 +723,7 @@ begin
     Result := value.ToString;
 end;
 
+{$ENDIF}
 class procedure TGXProgram.WriteValue(line : String);
 var
   FileName : string;
@@ -732,7 +784,7 @@ procedure TGXProgram.Disconnect();
 var
   reply: TGXReplyData;
 begin
-  if (socket <> Nil) and (Client <> Nil) then
+  if ((socket <> Nil) or (FSerial <> nil)) and (Client <> Nil) then
   begin
     Writeln('Disconnecting from the meter.');
     reply := TGXReplyData.Create();
@@ -750,7 +802,7 @@ procedure TGXProgram.Close();
 var
   reply: TGXReplyData;
 begin
-  if (socket <> Nil) and (Client <> Nil) then
+  if ((socket <> Nil) or (FSerial <> nil)) and (Client <> Nil) then
   begin
     Writeln('Disconnecting from the meter.');
     reply := TGXReplyData.Create();
@@ -760,13 +812,15 @@ begin
       if ((Client.InterfaceType = TInterfaceType.WRAPPER) or
       ((Client.InterfaceType = TInterfaceType.HDLC) and (Client.Ciphering.Security <> TSecurity.None))) Then
       begin
+        Client.MaxReceivePDUSize := FProposedPdu;
         ReadDataBlock(Client.ReleaseRequest(), reply);
       end;
       ReadDLMSPacket(Client.DisconnectRequest(), reply);
-      socket.Close;
+      {$IFNDEF FPC}if socket <> nil then socket.Close;{$ENDIF}
     finally
       FreeAndNil(reply);
       FreeAndNil(socket);
+      FreeAndNil(FSerial);
     end;
   end;
 end;
@@ -903,6 +957,7 @@ begin
   try
     reply := TGXReplyData.Create();
     ReadDataBlock(Client.Method(it.Name, it.ObjectType, attributeIndex, data, dt), reply);
+    Result := reply.Value;
   finally
     FreeAndNil(reply);
   end;
@@ -975,30 +1030,47 @@ end;
 procedure TGXProgram.ReadDLMSPacket(data: TBytes; reply: TGXReplyData);
 var
   size, cnt: Integer;
-  stream: TWinSocketStream;
+  {$IFDEF FPC}buffer: array[0..8191] of Byte;{$ELSE}stream: TWinSocketStream;{$ENDIF}
   Result: TGXByteBuffer;
   notify: TGXReplyData;
 begin
   if (data = nil) and Not reply.IsStreaming() then
       Exit;
-  stream := Nil;
+  {$IFNDEF FPC}stream := Nil;{$ENDIF}
   notify := TGXReplyData.Create();
   Result := TGXByteBuffer.Create();
   try
-    stream := TWinSocketStream.Create(socket.Socket, WaitTime);
+    {$IFNDEF FPC}if socket <> nil then stream := TWinSocketStream.Create(socket.Socket, WaitTime);{$ENDIF}
     if FTrace = tlVerbose then
       WriteTrace('TX:' + chr(9) + TimeToStr(Time) + chr(9) + TGXByteBuffer.ToHexString(data));
 
-    //Send data.
-    stream.Write(data, 0, Length(data));
-    //Wait a new data.
-    if stream.WaitForData(WaitTime) = false then
-      raise Exception.Create('Failed to received reply from the meter.');
+    if FSerial <> nil then
+    begin
+      FSerial.Send(data);
+      Result.SetArray(FSerial.ReadFrame);
+    end
+    else
+    begin
+      //Send data.
+      {$IFDEF FPC}
+      socket.WriteBuffer(data[0], Length(data));
+      cnt := socket.Read(buffer[0], SizeOf(buffer));
+      if cnt <= 0 then raise Exception.Create('No reply from meter');
+      Result.Capacity(cnt);
+      Move(buffer[0], Result.GetData()[0], cnt);
+      Result.Size := cnt;
+      {$ELSE}
+      stream.Write(data, 0, Length(data));
+      //Wait a new data.
+      if stream.WaitForData(WaitTime) = false then
+        raise Exception.Create('Failed to received reply from the meter.');
 
-    cnt := socket.Socket.ReceiveLength;
-    Result.Capacity(Result.Size + cnt);
-    socket.Socket.ReceiveBuf(Result.GetData()[Result.Size], cnt);
-    Result.Size := Result.Size + cnt;
+      cnt := socket.Socket.ReceiveLength;
+      Result.Capacity(Result.Size + cnt);
+      socket.Socket.ReceiveBuf(Result.GetData()[Result.Size], cnt);
+      Result.Size := Result.Size + cnt;
+      {$ENDIF}
+    end;
     size := 0;
 
     //Loop until whole COSEM packet is received.
@@ -1016,8 +1088,16 @@ begin
           continue;
         end;
       end
+      else if FSerial <> nil then
+        Result.SetArray(FSerial.ReadFrame)
       else
       begin
+        {$IFDEF FPC}
+        cnt := socket.Read(buffer[0], SizeOf(buffer));
+        if cnt <= 0 then raise Exception.Create('Incomplete meter reply');
+        Result.Capacity(Result.Size + cnt);
+        Move(buffer[0], Result.GetData()[Result.Size], cnt);
+        {$ELSE}
         //Wait a new data.
         if stream.WaitForData(WaitTime) = false then
           raise Exception.Create('Failed to received reply from the meter.');
@@ -1025,6 +1105,7 @@ begin
         cnt := socket.Socket.ReceiveLength;
         Result.Capacity(Result.Size + cnt);
         socket.Socket.ReceiveBuf(Result.GetData()[Result.Size], cnt);
+        {$ENDIF}
         Result.Size := Result.Size + cnt;
       end;
     end;
@@ -1036,7 +1117,7 @@ begin
   finally
     FreeAndNil(Result);
     FreeAndNil(notify);
-    FreeAndNil(stream);
+    {$IFNDEF FPC}FreeAndNil(stream);{$ENDIF}
   end;
 end;
 

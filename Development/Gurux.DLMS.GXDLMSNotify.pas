@@ -1,34 +1,29 @@
-//
-// --------------------------------------------------------------------------
-//  Gurux Ltd
-// 
-//
-//
-// Filename:        $HeadURL$
-//
-// Version:         $Revision$,
-//                  $Date$
-//                  $Author$
-//
-// Copyright (c) Gurux Ltd
-//
-//---------------------------------------------------------------------------
-//
-//  DESCRIPTION
-//
-// This file is a part of Gurux Device Framework.
-//
-// Gurux Device Framework is Open Source software; you can redistribute it
-// and/or modify it under the terms of the GNU General Public License 
-// as published by the Free Software Foundation; version 2 of the License.
-// Gurux Device Framework is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of 
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. 
-// See the GNU General Public License for more details.
-//
-// This code is licensed under the GNU General Public License v2. 
-// Full text may be retrieved at http://www.gnu.org/licenses/gpl-2.0.txt
-//---------------------------------------------------------------------------
+{ --------------------------------------------------------------------------
+  Gurux Ltd
+
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
 
 unit Gurux.DLMS.GXDLMSNotify;
 
@@ -51,18 +46,18 @@ type
     // Generates data notification message(s).
     function GenerateDataNotificationMessages(time: TGXDateTime; data: TGXByteBuffer) : TArray<TBytes>;
     function get_Authentication: TAuthentication;
-    function get_InterfaceType: TInterfaceType;
+    function get_InterfaceType: Gurux.DLMS.InterfaceType.TInterfaceType;
     function get_ClientAddress: Integer;
     function get_ServerAddress: Integer;
     procedure set_Authentication(Value: TAuthentication);
-    procedure set_InterfaceType(Value: TInterfaceType);
+    procedure set_InterfaceType(Value: Gurux.DLMS.InterfaceType.TInterfaceType);
     procedure set_ClientAddress(Value: Integer);
     procedure set_ServerAddress(Value: Integer);
     function get_UseLogicalNameReferencing: Boolean;
     procedure set_UseLogicalNameReferencing(Value: Boolean);
  public
     property Authentication: TAuthentication read get_Authentication write set_Authentication;
-    property InterfaceType: TInterfaceType read get_InterfaceType write set_InterfaceType;
+    property InterfaceType: Gurux.DLMS.InterfaceType.TInterfaceType read get_InterfaceType write set_InterfaceType;
     property ClientAddress : Integer read get_ClientAddress write set_ClientAddress;
     property ServerAddress : Integer read get_ServerAddress write set_ServerAddress;
     property UseLogicalNameReferencing: Boolean read get_UseLogicalNameReferencing write set_UseLogicalNameReferencing default False;
@@ -77,7 +72,7 @@ type
         //Server ID. Default is 1.
 				ServerAddress : Integer;
 	      //Interface type. Default is general.
-				interfaceType : TInterfaceType);overload;
+				interfaceType : Gurux.DLMS.InterfaceType.TInterfaceType);overload;
 
   // Generates push setup message.
   // date: Date time. Set to Nil if not added.
@@ -95,7 +90,8 @@ Gurux.DLMS.Command,
 Gurux.DLMS.GXDLMSConverter,
 Gurux.DLMS.GXDLMSLNParameters,
 Gurux.DLMS.GXDLMSSNParameters,
-Gurux.DLMS.GXDLMSCaptureObject;
+Gurux.DLMS.GXDLMSCaptureObject,
+  Gurux.DLMS.Compatibility;
 
 constructor TGXDLMSNotify.Create(
     UseLogicalNameReferencing : Boolean;
@@ -104,7 +100,7 @@ constructor TGXDLMSNotify.Create(
     //Server ID. Default is 1.
     ServerAddress : Integer;
     //Interface type. Default is general.
-    interfaceType : TInterfaceType);
+    interfaceType : Gurux.DLMS.InterfaceType.TInterfaceType);
 begin
   Create;
   FSettings := TGXDLMSSettings.Create(true, interfaceType);
@@ -124,7 +120,7 @@ begin
   Result := FSettings.Authentication;
 end;
 
-function TGXDLMSNotify.get_InterfaceType: TInterfaceType;
+function TGXDLMSNotify.get_InterfaceType: Gurux.DLMS.InterfaceType.TInterfaceType;
 begin
   Result := FSettings.InterfaceType;
 end;
@@ -134,7 +130,7 @@ begin
   FSettings.Authentication := value;
 end;
 
-procedure TGXDLMSNotify.set_InterfaceType(Value: TInterfaceType);
+procedure TGXDLMSNotify.set_InterfaceType(Value: Gurux.DLMS.InterfaceType.TInterfaceType);
 begin
   FSettings.InterfaceType := value;
 end;

@@ -1,34 +1,29 @@
-//
-// --------------------------------------------------------------------------
-//  Gurux Ltd
-//
-//
-//
-// Filename:        $HeadURL$
-//
-// Version:         $Revision$,
-//                  $Date$
-//                  $Author$
-//
-// Copyright (c) Gurux Ltd
-//
-//---------------------------------------------------------------------------
-//
-//  DESCRIPTION
-//
-// This file is a part of Gurux Device Framework.
-//
-// Gurux Device Framework is Open Source software; you can redistribute it
-// and/or modify it under the terms of the GNU General Public License
-// as published by the Free Software Foundation; version 2 of the License.
-// Gurux Device Framework is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-// See the GNU General Public License for more details.
-//
-// This code is licensed under the GNU General Public License v2.
-// Full text may be retrieved at http://www.gnu.org/licenses/gpl-2.0.txt
-//---------------------------------------------------------------------------
+{ --------------------------------------------------------------------------
+  Gurux Ltd
+
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
 
 unit Gurux.DLMS.Objects.GXDLMSSpecialDaysTable;
 
@@ -37,13 +32,14 @@ interface
 uses GXCommon,
 SysUtils,
 Rtti,
-System.Generics.Collections,
+Generics.Collections,
 Gurux.DLMS.GXDate,
 Gurux.DLMS.ObjectType,
 Gurux.DLMS.DataType,
 Gurux.DLMS.GXDLMSObject,
 Gurux.DLMS.GXDLMSSpecialDay,
-GXByteBuffer;
+GXByteBuffer,
+  Gurux.DLMS.Compatibility;
 
 type
 TGXDLMSSpecialDaysTable = class(TGXDLMSObject)
@@ -52,7 +48,7 @@ TGXDLMSSpecialDaysTable = class(TGXDLMSObject)
   destructor Destroy; override;
   constructor Create; overload;
   constructor Create(ln: string); overload;
-  constructor Create(ln: string; sn: System.UInt16); overload;
+  constructor Create(ln: string; sn: UInt16); overload;
 
   property Entries: TObjectList<TGXDLMSSpecialDay> read FEntries;
 
@@ -69,6 +65,11 @@ end;
 
 implementation
 
+type
+  // Named specialization for checked TValue boxing.
+  TGXSpecialDaysTableBoxed1 = TObjectList<TGXDLMSSpecialDay>;
+
+
 constructor TGXDLMSSpecialDaysTable.Create;
 begin
   inherited Create(TObjectType.otSpecialDaysTable);
@@ -81,7 +82,7 @@ begin
   FEntries := TObjectList<TGXDLMSSpecialDay>.Create;
 end;
 
-constructor TGXDLMSSpecialDaysTable.Create(ln: string; sn: System.UInt16);
+constructor TGXDLMSSpecialDaysTable.Create(ln: string; sn: UInt16);
 begin
   inherited Create(TObjectType.otSpecialDaysTable, ln, 0);
   FEntries := TObjectList<TGXDLMSSpecialDay>.Create;
@@ -95,7 +96,7 @@ end;
 
 function TGXDLMSSpecialDaysTable.GetValues() : TArray<TValue>;
 begin
-  Result := TArray<TValue>.Create(FLogicalName, TValue.From(FEntries));
+  Result := TArray<TValue>.Create(FLogicalName, TValue.From<TGXSpecialDaysTableBoxed1>(FEntries));
 end;
 
 function TGXDLMSSpecialDaysTable.GetAttributeIndexToRead(All: Boolean): TArray<Integer>;
@@ -148,24 +149,24 @@ var
 begin
   if e.Index = 1 then
   begin
-    Result := TValue.From(TGXDLMSObject.GetLogicalName(FLogicalName));
+    Result := TValue.From<TBytes>(TGXDLMSObject.GetLogicalName(FLogicalName));
   end
   else if (e.Index = 2) then
   begin
     data := TGXByteBuffer.Create();
     try
-      data.Add(Integer(TDataType.dtArray));
+      data.SetUInt8(Integer(TDataType.dtArray));
       //Add count
       TGXCommon.SetObjectCount(FEntries.Count, data);
       for it in Entries do
       begin
-        data.Add(Integer(TDataType.dtStructure));
-        data.Add(3); //Count
+        data.SetUInt8(Integer(TDataType.dtStructure));
+        data.SetUInt8(3); //Count
         TGXCommon.SetData(data, TDataType.dtUInt16, it.Index);
         TGXCommon.SetData(data, TDataType.dtOctetString, it.Date);
         TGXCommon.SetData(data, TDataType.dtUInt8, it.DayId);
       end;
-      Result := TValue.From(data.ToArray());
+      Result := TValue.From<TBytes>(data.ToArray());
     finally
       FreeAndNil(data);
     end;
@@ -188,14 +189,14 @@ begin
     FEntries.Clear;
     if Not e.Value.IsEmpty then
     begin
-      for item in e.Value.AsType<TArray<TValue>> do
+      for item in e.Value.AsType<TGXValueArray>() do
       begin
           it := TGXDLMSSpecialDay.Create();
           try
-            it.Index := item.GetArrayElement(0).AsType<TValue>.AsInteger;
-            tmp := item.GetArrayElement(1).AsType<TValue>;
-            it.Date := TGXCommon.ChangeType(tmp.AsType<TBytes>, TDataType.dtDate).AsType<TGXDate>();
-            it.DayId := item.GetArrayElement(2).AsType<TValue>.AsInteger;
+            it.Index := item.GetArrayElement(0).AsType<TValue>().AsInteger;
+            tmp := item.GetArrayElement(1).AsType<TValue>();
+            it.Date := TGXCommon.ChangeType(tmp.AsType<TBytes>(), TDataType.dtDate).AsType<TGXDate>();
+            it.DayId := item.GetArrayElement(2).AsType<TValue>().AsInteger;
           except
             it.Free;
             raise;

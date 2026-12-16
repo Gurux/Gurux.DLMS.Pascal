@@ -1,43 +1,39 @@
-//
-// --------------------------------------------------------------------------
-//  Gurux Ltd
-//
-//
-//
-// Filename:        $HeadURL$
-//
-// Version:         $Revision$,
-//                  $Date$
-//                  $Author$
-//
-// Copyright (c) Gurux Ltd
-//
-//---------------------------------------------------------------------------
-//
-//  DESCRIPTION
-//
-// This file is a part of Gurux Device Framework.
-//
-// Gurux Device Framework is Open Source software; you can redistribute it
-// and/or modify it under the terms of the GNU General Public License
-// as published by the Free Software Foundation; version 2 of the License.
-// Gurux Device Framework is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-// See the GNU General Public License for more details.
-//
-// This code is licensed under the GNU General Public License v2.
-// Full text may be retrieved at http://www.gnu.org/licenses/gpl-2.0.txt
-//---------------------------------------------------------------------------
+{ --------------------------------------------------------------------------
+  Gurux Ltd
+
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
 
 unit Gurux.DLMS.Objects.GXDLMSAutoAnswer;
 
 interface
 
-uses GXCommon, SysUtils, Rtti, System.Generics.Collections,
+uses GXCommon, SysUtils, Rtti, Generics.Collections,
 Gurux.DLMS.ObjectType, Gurux.DLMS.DataType, Gurux.DLMS.GXDLMSObject,
 Gurux.DLMS.GXDateTime, Gurux.DLMS.AutoConnectMode, Gurux.DLMS.AutoAnswerStatus,
-GXByteBuffer;
+GXByteBuffer,
+  Gurux.DLMS.Compatibility;
 
 type
 TGXDLMSAutoAnswer = class(TGXDLMSObject)
@@ -49,7 +45,7 @@ TGXDLMSAutoAnswer = class(TGXDLMSObject)
   destructor Destroy;override;
   constructor Create; overload;
   constructor Create(ln: string); overload;
-  constructor Create(ln: string; sn: System.UInt16); overload;
+  constructor Create(ln: string; sn: UInt16); overload;
 
   property Mode: TAutoConnectMode read FMode write FMode;
 
@@ -78,6 +74,11 @@ end;
 
 implementation
 
+type
+  // Named specialization for Delphi/FPC constructor compatibility.
+  TGXAutoAnswerCollection1 = TList<TPair<TGXDateTime, TGXDateTime>>;
+
+
 constructor TGXDLMSAutoAnswer.Create;
 begin
   Create('0.0.2.2.0.255', 0);
@@ -88,10 +89,10 @@ begin
   Create(ln, 0);
 end;
 
-constructor TGXDLMSAutoAnswer.Create(ln: string; sn: System.UInt16);
+constructor TGXDLMSAutoAnswer.Create(ln: string; sn: UInt16);
 begin
   inherited Create(TObjectType.otAutoAnswer, ln, 0);
-  FListeningWindow := TList<TPair<TGXDateTime, TGXDateTime>>.Create();
+  FListeningWindow := TGXAutoAnswerCollection1.Create();
 end;
 
 destructor TGXDLMSAutoAnswer.Destroy;
@@ -114,7 +115,7 @@ end;
 
 function TGXDLMSAutoAnswer.GetValues() : TArray<TValue>;
 begin
-  Result := TArray<TValue>.Create(FLogicalName, Integer(FMode), FListeningWindow, TValue.From(FStatus),
+  Result := TArray<TValue>.Create(FLogicalName, Integer(FMode), FListeningWindow, TValue.From<TAutoAnswerStatus>(FStatus),
                 FNumberOfCalls,
                 FNumberOfRingsInListeningWindow.ToString + '/' + FNumberOfRingsOutListeningWindow.ToString());
 end;
@@ -209,7 +210,7 @@ var
 begin
   if e.Index = 1 then
   begin
-    Result := TValue.From(TGXDLMSObject.GetLogicalName(FLogicalName));
+    Result := TValue.From<TBytes>(TGXDLMSObject.GetLogicalName(FLogicalName));
   end
   else if e.Index = 2 Then
   begin
@@ -219,17 +220,17 @@ begin
   begin
     data := TGXByteBuffer.Create;
     try
-      data.Add(Integer(TDataType.dtArray));
+      data.SetUInt8(Integer(TDataType.dtArray));
       //Add count
       TGXCommon.SetObjectCount(ListeningWindow.Count, data);
       for it in ListeningWindow do
       begin
-        data.Add(Integer(TDataType.dtStructure));
-        data.Add(2); //Count
+        data.SetUInt8(Integer(TDataType.dtStructure));
+        data.SetUInt8(2); //Count
         TGXCommon.SetData(data, TDataType.dtOctetString, it.Key); //start_time
         TGXCommon.SetData(data, TDataType.dtOctetString, it.Value); //end_time
       end;
-      Result := TValue.From(data.ToArray());
+      Result := TValue.From<TBytes>(data.ToArray());
     finally
       data.Free;
     end;
@@ -246,12 +247,12 @@ begin
   begin
     data := TGXByteBuffer.Create;
     try
-      data.Add(Integer(TDataType.dtStructure));
+      data.SetUInt8(Integer(TDataType.dtStructure));
       //Add count
       TGXCommon.SetObjectCount(2, data);
       TGXCommon.SetData(data, TDataType.dtUInt8, NumberOfRingsInListeningWindow);
       TGXCommon.SetData(data, TDataType.dtUInt8, NumberOfRingsOutListeningWindow);
-      Result := TValue.From(data.ToArray());
+      Result := TValue.From<TBytes>(data.ToArray());
     finally
       data.Free;
     end;
@@ -278,10 +279,10 @@ begin
     ListeningWindow.Clear();
     if Not e.Value.IsEmpty Then
     begin
-      for item in e.Value.AsType<TArray<TValue>> do
+      for item in e.Value.AsType<TGXValueArray>() do
       begin
-        start1 := TGXCommon.ChangeType(item.GetArrayElement(0).AsType<TValue>.AsType<TBytes>, TDataType.dtDateTime).AsType<TGXDateTime>;
-        end1 := TGXCommon.ChangeType(item.GetArrayElement(1).AsType<TValue>.AsType<TBytes>, TDataType.dtDateTime).AsType<TGXDateTime>;
+        start1 := TGXCommon.ChangeType(item.GetArrayElement(0).AsType<TValue>().AsType<TBytes>(), TDataType.dtDateTime).AsType<TGXDateTime>();
+        end1 := TGXCommon.ChangeType(item.GetArrayElement(1).AsType<TValue>().AsType<TBytes>(), TDataType.dtDateTime).AsType<TGXDateTime>();
         FListeningWindow.Add(TPair<TGXDateTime, TGXDateTime>.Create(start1, end1));
       end;
     end;
@@ -300,8 +301,8 @@ begin
     NumberOfRingsOutListeningWindow := 0;
     if Not e.Value.IsEmpty Then
     begin
-      FNumberOfRingsInListeningWindow := e.Value.GetArrayElement(0).AsType<TValue>.AsInteger;
-      FNumberOfRingsOutListeningWindow := e.Value.GetArrayElement(1).AsType<TValue>.AsInteger;
+      FNumberOfRingsInListeningWindow := e.Value.GetArrayElement(0).AsType<TValue>().AsInteger;
+      FNumberOfRingsOutListeningWindow := e.Value.GetArrayElement(1).AsType<TValue>().AsInteger;
     end;
   end
   else

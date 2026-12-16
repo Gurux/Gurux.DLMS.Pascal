@@ -1,35 +1,31 @@
-//
-// --------------------------------------------------------------------------
-//  Gurux Ltd
-// 
-//
-//
-// Filename:        $HeadURL$
-//
-// Version:         $Revision$,
-//                  $Date$
-//                  $Author$
-//
-// Copyright (c) Gurux Ltd
-//
-//---------------------------------------------------------------------------
-//
-//  DESCRIPTION
-//
-// This file is a part of Gurux Device Framework.
-//
-// Gurux Device Framework is Open Source software; you can redistribute it
-// and/or modify it under the terms of the GNU General Public License
-// as published by the Free Software Foundation; version 2 of the License.
-// Gurux Device Framework is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-// See the GNU General Public License for more details.
-//
-// This code is licensed under the GNU General Public License v2.
-// Full text may be retrieved at http://www.gnu.org/licenses/gpl-2.0.txt
-//---------------------------------------------------------------------------
+{ --------------------------------------------------------------------------
+  Gurux Ltd
 
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
+
+/// COSEM interface class identifiers, including retained legacy aliases.
 unit Gurux.DLMS.ObjectType;
 
 interface
@@ -99,7 +95,7 @@ TObjectType =
 
   //MAC address of the physical device.
   //
-  //The name and the use of this interface class has been changed from “Ethernet setup” to “MAC address setup” to
+  //The name and the use of this interface class has been changed from ï¿½Ethernet setupï¿½ to ï¿½MAC address setupï¿½ to
   //allow a more general use.
   otMacAddressSetup = 43,
 
@@ -204,7 +200,7 @@ TObjectType =
 
   // Instances of the Disconnect control IC manage an internal or external disconnect unit
   // of the meter (e.g. electricity breaker, gas valve) in order to connect or disconnect
-  // – partly or entirely – the premises of the consumer to / from the supply.
+  // ï¿½ partly or entirely ï¿½ the premises of the consumer to / from the supply.
   otDisconnectControl = 70,
 
   otLimiter = 71,
@@ -281,8 +277,8 @@ TObjectType =
   //outside.
   otScriptTable = 9,
 
-  //To determine the SMTP protocol settings, use the SmtpSetup object.
-  otSmtpSetup = 2,
+  /// SMTP protocol settings; COSEM class 46, matching Gurux.DLMS.net.
+  otSmtpSetup = 46,
 
   //With SpecialDaysTable you can determine dates to override a preset behaviour,
   //for specific days  = data item day_id. SpecialDaysTable works together with
@@ -359,6 +355,90 @@ TObjectType =
   otG3PlcHybrid6LoWPANAdaptationLayerSetup = 162,
 
   otCompactData = 62,
+
+  /// COSEM class 123: ArrayManager.
+  otArrayManager = 123,
+
+  /// COSEM class 170: Attestation.
+  otAttestation = 170,
+
+  /// COSEM class 141: HsplcCpasSetup.
+  otHsplcCpasSetup = 141,
+
+  /// COSEM class 143: HsplcHdlcSsasSetup.
+  otHsplcHdlcSsasSetup = 143,
+
+  /// COSEM class 142: HsplcIpSsasSetup.
+  otHsplcIpSsasSetup = 142,
+
+  /// COSEM class 140: HsplcMacSetup.
+  otHsplcMacSetup = 140,
+
+  /// COSEM class 116: IEC6205541Attributes.
+  otIEC6205541Attributes = 116,
+
+  /// COSEM class 57: Iec8802LlcType1Setup.
+  otIec8802LlcType1Setup = 57,
+
+  /// COSEM class 58: Iec8802LlcType2Setup.
+  otIec8802LlcType2Setup = 58,
+
+  /// COSEM class 59: Iec8802LlcType3Setup.
+  otIec8802LlcType3Setup = 59,
+
+  /// COSEM class 133: IsoIec14908Diagnostic.
+  otIsoIec14908Diagnostic = 133,
+
+  /// COSEM class 130: IsoIec14908Identification.
+  otIsoIec14908Identification = 130,
+
+  /// COSEM class 131: IsoIec14908ProtocolSetup.
+  otIsoIec14908ProtocolSetup = 131,
+
+  /// COSEM class 132: IsoIec14908Status.
+  otIsoIec14908Status = 132,
+
+  /// COSEM class 129: LoRaWanDiagnostic.
+  otLoRaWanDiagnostic = 129,
+
+  /// COSEM class 128: LoRaWanSetup.
+  otLoRaWanSetup = 128,
+
+  /// COSEM class 77: MBusDiagnostic.
+  otMBusDiagnostic = 77,
+
+  /// COSEM class 76: MBusPortSetup.
+  otMBusPortSetup = 76,
+
+  /// COSEM class 66: MeasurementDataMonitoring.
+  otMeasurementDataMonitoring = 66,
+
+  /// COSEM class 98: MplDiagnostic.
+  otMplDiagnostic = 98,
+
+  /// COSEM class 97: RplDiagnostic.
+  otRplDiagnostic = 97,
+
+  /// COSEM class 127: SchcLpwanDiagnostic.
+  otSchcLpwanDiagnostic = 127,
+
+  /// COSEM class 126: SchcLpwanSetup.
+  otSchcLpwanSetup = 126,
+
+  /// COSEM class 67: SensorManager.
+  otSensorManager = 67,
+
+  /// COSEM class 96: WiSunDiagnostic.
+  otWiSunDiagnostic = 96,
+
+  /// COSEM class 95: WiSunSetup.
+  otWiSunSetup = 95,
+
+  /// COSEM class 105: ZigBeeTunnelSetup.
+  otZigBeeTunnelSetup = 105,
+
+  /// COSEM class 8192: TariffPlan.
+  otTariffPlan = 8192,
 
   otInvalid = $FFFF
 );

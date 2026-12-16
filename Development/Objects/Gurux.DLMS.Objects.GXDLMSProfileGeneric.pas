@@ -1,44 +1,40 @@
-//
-// --------------------------------------------------------------------------
-//  Gurux Ltd
-//
-//
-//
-// Filename:        $HeadURL$
-//
-// Version:         $Revision$,
-//                  $Date$
-//                  $Author$
-//
-// Copyright (c) Gurux Ltd
-//
-//---------------------------------------------------------------------------
-//
-//  DESCRIPTION
-//
-// This file is a part of Gurux Device Framework.
-//
-// Gurux Device Framework is Open Source software; you can redistribute it
-// and/or modify it under the terms of the GNU General Public License
-// as published by the Free Software Foundation; version 2 of the License.
-// Gurux Device Framework is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-// See the GNU General Public License for more details.
-//
-// This code is licensed under the GNU General Public License v2.
-// Full text may be retrieved at http://www.gnu.org/licenses/gpl-2.0.txt
-//---------------------------------------------------------------------------
+{ --------------------------------------------------------------------------
+  Gurux Ltd
+
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
 
 unit Gurux.DLMS.Objects.GXDLMSProfileGeneric;
 
 interface
 
-uses GXCommon, SysUtils, Rtti, System.Generics.Collections,
+uses GXCommon, SysUtils, Rtti, Generics.Collections,
 Gurux.DLMS.ObjectType, Gurux.DLMS.DataType, Gurux.DLMS.GXDLMSObject,
 Gurux.DLMS.Objects.GXDLMSRegister, DateUtils,
 GXByteBuffer,
-Gurux.DLMS.GXDLMSCaptureObject, Gurux.DLMS.GXDateTime;
+Gurux.DLMS.GXDLMSCaptureObject, Gurux.DLMS.GXDateTime,
+  Gurux.DLMS.Compatibility;
 
 type
 
@@ -48,6 +44,7 @@ TSortMethod = (FiFo = 1, LiFo, Largest, Smallest, NearestToZero, FarestFromZero)
 
 TGXDLMSProfileGeneric = class(TGXDLMSObject)
   function GetDataType(index: Integer): TDataType;override;
+  function ReadBuffer(e: TValueEventArgs): TBytes;
   function GetValue(e: TValueEventArgs): TValue;override;
   procedure SetValue(e: TValueEventArgs);override;
   function Invoke(e: TValueEventArgs): TBytes;override;
@@ -70,9 +67,10 @@ TGXDLMSProfileGeneric = class(TGXDLMSObject)
   destructor Destroy;override;
   constructor Create; overload;
   constructor Create(ln: string); overload;
-  constructor Create(ln: string; sn: System.UInt16); overload;
+  constructor Create(ln: string; sn: UInt16); overload;
 
   procedure Reset();
+  procedure AddRow(const Row: TValue);
 
   //Data of profile generic.
   property Buffer: TList<TValue> read FBuffer;
@@ -112,8 +110,24 @@ TGXDLMSProfileGeneric = class(TGXDLMSObject)
 end;
 
 implementation
-uses GXObjectFactory;
+uses Math, GXObjectFactory, Gurux.DLMS.Objects.GXCosemValue;
 
+type
+  // Named specialization for checked TValue boxing.
+  TGXProfileGenericBoxed1 = TList<TValue>;
+  // Named specialization for checked TValue boxing.
+  TGXProfileGenericBoxed2 = TObjectList<TGXDLMSCaptureObject>;
+
+
+// FPC 3.2.2 cannot generate RTTI for enums with explicitly assigned ordinals.
+function SortMethodValue(Value: TSortMethod): TValue;
+begin
+{$IFDEF FPC}
+  Result := TValue.From<Byte>(Byte(Value));
+{$ELSE}
+  Result := TValue.From<TSortMethod>(Value);
+{$ENDIF}
+end;
 constructor TGXDLMSProfileGeneric.Create;
 begin
   Create('', 0);
@@ -124,7 +138,7 @@ begin
   Create(ln, 0);
 end;
 
-constructor TGXDLMSProfileGeneric.Create(ln: string; sn: System.UInt16);
+constructor TGXDLMSProfileGeneric.Create(ln: string; sn: UInt16);
 begin
   inherited Create(TObjectType.otProfileGeneric, ln, sn);
   FCaptureObjects := TObjectList<TGXDLMSCaptureObject>.Create();
@@ -165,9 +179,9 @@ end;
 
 function TGXDLMSProfileGeneric.GetValues() : TArray<TValue>;
 begin
-  Result := TArray<TValue>.Create(FLogicalName, TValue.From(FBuffer), TValue.From(FCaptureObjects),
-                FCapturePeriod, TValue.From(FSortMethod),
-                TValue.From(FSortObject), FEntriesInUse, FProfileEntries);
+  Result := TArray<TValue>.Create(FLogicalName, TValue.From<TGXProfileGenericBoxed1>(FBuffer), TValue.From<TGXProfileGenericBoxed2>(FCaptureObjects),
+                FCapturePeriod, SortMethodValue(FSortMethod),
+                TValue.From<TGXDLMSObject>(FSortObject), FEntriesInUse, FProfileEntries);
 end;
 
 function TGXDLMSProfileGeneric.GetAttributeIndexToRead(All: Boolean): TArray<Integer>;
@@ -217,7 +231,7 @@ end;
 
 function TGXDLMSProfileGeneric.GetMethodCount: Integer;
 begin
-  Result := 1;
+  Result := 2;
 end;
 
 // Returns captured objects.
@@ -228,18 +242,18 @@ var
 begin
   data := TGXByteBuffer.Create;
   try
-    data.Add(Integer(TDataType.dtArray));
+    data.SetUInt8(Integer(TDataType.dtArray));
     //Add count
     TGXCommon.SetObjectCount(CaptureObjects.Count, data);
     for it in FCaptureObjects do
     begin
-        data.Add(Integer(TDataType.dtStructure));
+        data.SetUInt8(Integer(TDataType.dtStructure));
         //Count
-        data.Add(4);
+        data.SetUInt8(4);
         //ClassID
         TGXCommon.SetData(data, TDataType.dtUInt16, Integer(it.Target.ObjectType));
         //LN
-        TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From(TGXDLMSObject.GetLogicalName(it.Target.LogicalName)));
+        TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From<TBytes>(TGXDLMSObject.GetLogicalName(it.Target.LogicalName)));
         //Selected Attribute Index
         TGXCommon.SetData(data, TDataType.dtInt8, it.AttributeIndex);
         //Selected Data Index
@@ -289,6 +303,79 @@ begin
   	raise Exception.Create('GetDataType failed. Invalid attribute index.');
 end;
 
+
+procedure TGXDLMSProfileGeneric.AddRow(const Row: TValue);
+begin
+ while (FProfileEntries>0) and (FBuffer.Count>=FProfileEntries) do FBuffer.Delete(0);
+ FBuffer.Add(Row); FEntriesInUse:=FBuffer.Count;
+end;
+function TGXDLMSProfileGeneric.ReadBuffer(e: TValueEventArgs): TBytes;
+var Rows: TList<TValue>; Row,NativeRow,Item,Lower,Upper: TValue; Cells: TGXValueArray;
+    I,J,K,StartRow,EndRow,FirstColumn,LastColumn,N,RangeColumn: Integer; Selected: TArray<Integer>; Descriptor, RequestedColumns: TValue; Include: Boolean;
+    Tm,Lo,Hi: TGXDateTime; Time: TDateTime;
+function ColumnOf(const Descriptor: TValue): Integer;
+var D,Ln,Attribute: TValue; K,AttributeIndex: Integer;
+begin
+ D:=Descriptor.AsType<TValue>; Result:=-1;
+ Ln:=D.GetArrayElement(1).AsType<TValue>;
+ Attribute:=D.GetArrayElement(2).AsType<TValue>; AttributeIndex:=Attribute.AsInteger;
+ for K:=0 to FCaptureObjects.Count-1 do
+  if (FCaptureObjects[K].Target.LogicalName=TGXCommon.ToLogicalName(Ln)) and
+     (FCaptureObjects[K].AttributeIndex=AttributeIndex) then Exit(K);
+ raise EArgumentException.Create('Unknown profile capture column');
+end;
+function DateOf(const Value: TValue): TDateTime;
+var D: TGXDateTime; V: TValue;
+begin
+ V:=TGXCosemValue.Native(Value.AsType<TValue>);
+ if V.IsObject and (V.AsObject is TGXDateTime) then Exit(TGXDateTime(V.AsObject).Time);
+ D:=TGXCommon.ChangeType(V.AsType<TBytes>,TDataType.dtDateTime).AsType<TGXDateTime>;
+ try Result:=D.Time; finally D.Free; end;
+end;
+begin
+ Rows:=TList<TValue>.Create;
+ try
+  StartRow:=1; EndRow:=FBuffer.Count; FirstColumn:=1; LastColumn:=FCaptureObjects.Count;
+  RangeColumn:=0; Selected:=nil;
+  if e.Selector=1 then begin
+   RangeColumn:=ColumnOf(e.Parameters.GetArrayElement(0));
+   RequestedColumns:=e.Parameters.GetArrayElement(3).AsType<TValue>;
+   SetLength(Selected,RequestedColumns.GetArrayLength);
+   for K:=0 to High(Selected) do Selected[K]:=ColumnOf(RequestedColumns.GetArrayElement(K));
+  end;
+  if e.Selector=2 then begin
+   if e.Parameters.GetArrayLength<>4 then raise EArgumentException.Create('Entry selector');
+   StartRow:=Max(1,e.Parameters.GetArrayElement(0).AsType<TValue>().AsInteger);
+   N:=e.Parameters.GetArrayElement(1).AsType<TValue>().AsInteger; if N<>0 then EndRow:=Min(N,EndRow);
+   FirstColumn:=Max(1,e.Parameters.GetArrayElement(2).AsType<TValue>().AsInteger);
+   N:=e.Parameters.GetArrayElement(3).AsType<TValue>().AsInteger; if N<>0 then LastColumn:=Min(N,LastColumn);
+  end else if (e.Selector<>0) and (e.Selector<>1) then raise EArgumentException.Create('Profile selector');
+  for I:=StartRow-1 to EndRow-1 do begin
+   Row:=FBuffer[I]; NativeRow:=TGXCosemValue.Native(Row); Include:=True;
+   if e.Selector=1 then begin
+    if e.Parameters.GetArrayLength<>4 then raise EArgumentException.Create('Range selector');
+    Time:=DateOf(NativeRow.GetArrayElement(RangeColumn));
+    Include:=(Time>=DateOf(e.Parameters.GetArrayElement(1))) and (Time<=DateOf(e.Parameters.GetArrayElement(2)));
+   end;
+   if Include then begin
+    Item:=Row;
+    if (e.Selector=2) or (Length(Selected)>0) then begin
+     // Preserve tags when selecting columns.
+     if Row.IsType<TGXCosemTypedValue> then Item:=Row.AsType<TGXCosemTypedValue>.Value;
+     if Length(Selected)>0 then begin
+      SetLength(Cells,Length(Selected)); for J:=0 to High(Selected) do Cells[J]:=Item.GetArrayElement(Selected[J]).AsType<TValue>;
+     end else begin
+      SetLength(Cells,Max(0,LastColumn-FirstColumn+1));
+      for J:=FirstColumn to LastColumn do Cells[J-FirstColumn]:=Item.GetArrayElement(J-1).AsType<TValue>;
+     end;
+     Row:=TGXCosemValue.Typed(TDataType.dtStructure,TValue.From<TGXValueArray>(Cells));
+    end;
+    Rows.Add(Row);
+   end;
+  end;
+  Result:=TGXCosemValue.Encode('a(*)',TValue.From<TGXValueArray>(Rows.ToArray));
+ finally Rows.Free; end;
+end;
 function TGXDLMSProfileGeneric.GetValue(e: TValueEventArgs): TValue;
 var
   data : TGXByteBuffer;
@@ -296,16 +383,15 @@ var
 begin
   if (e.Index = 1) then
   begin
-    Result := TValue.From(TGXDLMSObject.GetLogicalName(FLogicalName));
+    Result := TValue.From<TBytes>(TGXDLMSObject.GetLogicalName(FLogicalName));
   end
   else if e.Index = 2 then
   begin
-    //This can not be implemented because delphi do not know data type in TValue.
-    raise Exception.Create('GetValue failed. Invalid attribute index.');
+    Result:=TValue.From<TBytes>(ReadBuffer(e));
   end
   else if e.Index = 3 then
   begin
-      Result := TValue.From(GetColumns());
+      Result := TValue.From<TBytes>(GetColumns());
   end
   else if e.Index = 4 then
   begin
@@ -313,31 +399,31 @@ begin
   end
   else if e.Index = 5 then
   begin
-      Result := TValue.From(FSortMethod);
+      Result := SortMethodValue(FSortMethod);
   end
   else if e.Index = 6 then
   begin
     data := TGXByteBuffer.Create;
     try
-      data.Add(Integer(TDataType.dtStructure));
-      data.Add(4); //Count
+      data.SetUInt8(Integer(TDataType.dtStructure));
+      data.SetUInt8(4); //Count
       if FSortObject = Nil then
       begin
         TGXCommon.SetData(data, TDataType.dtUInt16, 0); //ClassID
-        TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From(emptyLn)); //LN
+        TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From<TBytes>(TBytes.Create(0, 0, 0, 0, 0, 0))); //LN
         TGXCommon.SetData(data, TDataType.dtInt8, 0); //Selected Attribute Index
         TGXCommon.SetData(data, TDataType.dtUInt16, 0); //Selected Data Index
       end
       else
       begin
-        TGXCommon.SetData(data, TDataType.dtUInt16, TValue.From(SortObject.ObjectType)); //ClassID
-        TGXCommon.SetData(data, TDataType.dtOctetString, SortObject.LogicalName); //LN
+        TGXCommon.SetData(data, TDataType.dtUInt16, TValue.From<Word>(Word(SortObject.ObjectType))); //ClassID
+        TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From<TBytes>(TGXCommon.GetLogicalName(SortObject.LogicalName))); //LN
         //Sort Attribute Index
         TGXCommon.SetData(data, TDataType.dtInt8, FSortAttributeIndex);
         //Sort Data Index
         TGXCommon.SetData(data, TDataType.dtUInt16, FSortDataIndex);
       end;
-      Result := TValue.From(data.ToArray());
+      Result := TValue.From<TBytes>(data.ToArray());
     finally
       data.Free;
     end;
@@ -368,9 +454,9 @@ begin
   lastDate := 0;
   cols := FCaptureObjects;
 
-  if e.Value.IsType<TArray<TValue>> then
+  if (e.Value.IsType<TGXValueArray>()) then
   begin
-    for row in e.Value.AsType<TArray<TValue>> do
+    for row in e.Value.AsType<TGXValueArray>() do
     begin
       if row.GetArrayLength <> cols.Count then
       begin
@@ -378,7 +464,7 @@ begin
       end;
       for pos := 0 to row.GetArrayLength - 1 do
       begin
-        tmp := row.AsType<TArray<TValue>>;
+        tmp := row.AsType<TGXValueArray>();
         if (cols = Nil) or (cols.Count = 0) Then
           index2 := 0
         else
@@ -390,12 +476,12 @@ begin
         else
           tp := TDataType.dtNone;
 
-        if Not tmp[pos].IsEmpty and tmp[pos].IsType<TBytes> then
+        if Not tmp[pos].IsEmpty and (tmp[pos].IsType<TBytes>()) then
         begin
-          it := TGXCommon.ChangeType(row.AsType<TArray<TValue>>[pos].AsType<TBytes>, tp);
-          if it.IsType<TGXDateTime> then
+          it := TGXCommon.ChangeType(row.AsType<TGXValueArray>()[pos].AsType<TBytes>(), tp);
+          if (it.IsType<TGXDateTime>()) then
           begin
-            lastDate := it.AsType<TGXDateTime>.LocalTime;
+            lastDate := it.AsType<TGXDateTime>().LocalTime;
           end;
 
           //Add objects like GXdateTime to own list so they are released at the end.
@@ -407,8 +493,8 @@ begin
         begin
           if (lastDate = 0) and (FBuffer.Count <> 0) Then
           begin
-            tmp := FBuffer[FBuffer.Count - 1].AsType<TArray<TValue>>;
-            lastDate := tmp[pos].AsType<TGXDateTime>.LocalTime;
+            tmp := FBuffer[FBuffer.Count - 1].AsType<TGXValueArray>();
+            lastDate := tmp[pos].AsType<TGXDateTime>().LocalTime;
           end;
           if (lastDate <> 0) Then
           begin
@@ -430,8 +516,8 @@ begin
           if scaler <> 1 then
           begin
             try
-              d := row.GetArrayElement(pos).AsType<TValue>.AsCurrency * scaler;
-              row.SetArrayElement(pos, TValue.From(d));
+              d := (row.GetArrayElement(pos).AsType<TValue>().AsCurrency) * scaler;
+              row.SetArrayElement(pos, TValue.From<double>(d));
             except
             on Exception do
               begin
@@ -467,9 +553,9 @@ begin
   begin
     FBuffer.Clear();
     FCaptureObjects.Clear();
-    for it in e.Value.AsType<TArray<TValue>> do
+    for it in e.Value.AsType<TGXValueArray>() do
     begin
-      tmp := it.AsType<TArray<TValue>>;
+      tmp := it.AsType<TGXValueArray>();
       if Length(tmp) <> 4 then
         raise Exception.Create('Invalid structure format.');
 
@@ -500,11 +586,11 @@ begin
   end
   else if e.Index = 6 then
   begin
-    tmp := e.Value.AsType<TArray<TValue>>;
+    tmp := e.Value.AsType<TGXValueArray>();
     if Length(tmp) <> 4 then
       raise Exception.Create('SetValue failed. Invalid structure format.');
     ot := tmp[0].AsInteger;
-    ln := TGXDLMSObject.toLogicalName(tmp[1].AsType<TBytes>);
+    ln := TGXDLMSObject.toLogicalName(tmp[1].AsType<TBytes>());
     FSortAttributeIndex := tmp[2].AsInteger;
     FSortDataIndex := tmp[3].AsInteger;
     FSortObject := Nil;
@@ -516,10 +602,12 @@ begin
           break;
         end;
     end;
+    if ot=0 then begin FSortObject:=nil; Exit; end;
+    if (FSortObject=nil) and (e.Settings<>nil) then FSortObject:=e.Settings.Objects.FindByLN(TObjectType(ot),ln);
     if FSortObject = Nil Then
     begin
       FSortObject := TGXObjectFactory.CreateObject(ot);
-      FSortObject.LogicalName := ln;
+      FSortObject.LogicalName := ln; FFreeObjects.Add(FSortObject);
     end;
   end
   else if e.Index = 7 then

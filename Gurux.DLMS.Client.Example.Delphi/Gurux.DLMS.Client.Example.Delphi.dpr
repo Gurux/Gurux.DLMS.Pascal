@@ -33,16 +33,16 @@
 program Gurux.DLMS.Client.Example.Delphi;
 
 {$APPTYPE CONSOLE}
-{$R *.res}
+{$IFDEF FPC}{$R Gurux.DLMS.Client.Example.DelphiResource.rc}{$ELSE}{$R *.res}{$ENDIF}
 
-uses System.SysUtils,
-GXProgram,
+uses SysUtils,
+GXProgram, GXCertificates,
 Gurux.DLMS.Authentication,
 Gurux.DLMS.InterfaceType,
 GXCommon,
-System.Generics.Collections,
+Generics.Collections,
 GXCmdParameter,
-Gurux.DLMS.TraceLevel, ActiveX, Gurux.DLMS.GXDLMSObject, Gurux.DLMS.ObjectType,
+Gurux.DLMS.TraceLevel, {$IFNDEF FPC}ActiveX,{$ENDIF} Gurux.DLMS.GXDLMSObject, Gurux.DLMS.ObjectType,
 Gurux.DLMS.Security, Gurux.DLMS.SecuritySuite, Gurux.DLMS.GXDLMSClient,
 GXByteBuffer;
 
@@ -60,17 +60,19 @@ var
   //Interface type. Default is general.
   InterfaceType: TInterfaceType;
   //Host name
-  Host: String;
+  Host, SerialPort: String;
   //TCP/IP port number.
   Port: Integer;
   parameters: TObjectList<TGXCmdParameter>;
   it: TGXCmdParameter;
   trace: TTraceLevel;
-  readObjects, o: string;
+  readObjects, o, GenerateLN: string;
   tmp: TArray<String>;
   obj: TGXDLMSObject;
   Security: TSecurity;
   SecuritySuite: TSecuritySuite;
+  UseV44: Boolean;
+  InitialCounter: LongWord;
   invocationCounter: string;
   AutoIncreaseInvokeID: boolean;
   outputFile: string;
@@ -84,6 +86,7 @@ var
 begin
   Security := TSecurity.None;
   SecuritySuite := TSecuritySuite.Suite0;
+  InitialCounter := 1;
   Host := '';
   ManufacturerId := '';
   Port := 0;
@@ -106,7 +109,7 @@ begin
 {$ENDIF}
 {$ENDIF}
   try
-    parameters := TGXCommon.GetParameters('h:p:c:s:r:i:It:a:p:P:g:C:n:v:o:l:W:w:f:L:V:T:A:B:');
+    parameters := TGXCommon.GetParameters('N:h:p:S:c:s:r:i:It:a:P:g:C:n:v:o:l:W:w:f:L:V:T:A:B:Z:F:');
     for it in parameters do
     begin
       case it.Tag of
@@ -145,6 +148,8 @@ begin
       //Interface
         if it.Value = 'HDLC' Then
          InterfaceType := TInterfaceType.HDLC
+        else if SameText(it.Value, 'HdlcWithModeE') Then
+          InterfaceType := TInterfaceType.HdlcWithModeE
         else if it.Value = 'WRAPPER' Then
           InterfaceType := TInterfaceType.WRAPPER
         else if it.Value = 'PDU' Then
@@ -185,8 +190,8 @@ begin
         end;
         readObjects := it.Value;
       end;
-      'S'://Serial Port
-          raise EArgumentException.Create('Serial port is not supported.');
+      'S': SerialPort := it.Value;
+      'N': GenerateLN := it.Value;
       'a':
         if it.Value = 'None' Then
           Authentication := TAuthentication.atNone
@@ -219,10 +224,18 @@ begin
         if it.Value = 'Suite0' Then
           SecuritySuite := TSecuritySuite.Suite0
         else if it.Value = 'Suite1' Then
-           SecuritySuite := TSecuritySuite.Suite1
+          SecuritySuite := TSecuritySuite.Suite1
+        else if it.Value = 'Suite2' Then
+          SecuritySuite := TSecuritySuite.Suite2
         else
-          raise Exception.Create('Invalid security suite option. (Suite0, Suite1)');
+          raise Exception.Create('Invalid security suite option. (Suite0, Suite1, Suite2)');
       'T': SystemTitle := TGXByteBuffer.HexToBytes(it.Value);
+      'Z':
+        begin
+          if not SameText(it.Value, 'v44') then raise Exception.Create('-Z expects v44');
+          UseV44 := True;
+        end;
+      'F': InitialCounter := StrToUInt(it.Value);
       'A': AuthenticationKey := TGXByteBuffer.HexToBytes(it.Value);
       'B': BlockCipherKey := TGXByteBuffer.HexToBytes(it.Value);
       'c':
@@ -263,22 +276,33 @@ begin
       end;
     end;
     FreeAndNil(parameters);
-    if (Host = String.Empty) or (Port = 0) or (clientAddress = 0) or (serverAddress = 0) Then
+    if SerialPort <> '' then
+    begin
+      if (Host <> '') or (Port <> 0) or not (InterfaceType in [TInterfaceType.HDLC, TInterfaceType.HdlcWithModeE]) then
+        raise EArgumentException.Create('Use -S with HDLC or HdlcWithModeE and without -h or -p.');
+    end
+    else if InterfaceType = TInterfaceType.HdlcWithModeE then
+      raise EArgumentException.Create('HdlcWithModeE requires -S.');
+    if ((SerialPort = '') and ((Host = '') or (Port = 0))) or (clientAddress = 0) or (serverAddress = 0) Then
     begin
       TGXProgram.ShowHelp;
       ExitCode := 1;
       Exit;
     end;
     //Xml needs this.
-    CoInitialize(nil);
+    if UseV44 and (SecuritySuite = TSecuritySuite.Suite0) then
+      raise Exception.Create('V.44 requires Suite1 or Suite2');
+    {$IFNDEF FPC}CoInitialize(nil);{$ENDIF}
     try
     try
       p := TGXProgram.Create(UseLogicalNameReferencing, ClientAddress,
         ServerAddress, Authentication, Password, InterfaceType, Host, Port, trace, security,
-        SecuritySuite,
+        SecuritySuite, UseV44, InitialCounter,
         invocationCounter, AutoIncreaseInvokeID, GbtWindowSize,WindowSize,
-        MaxInfo, ManufacturerId, SystemTitle, AuthenticationKey, BlockCipherKey);
-      if readObjects = '' Then
+        MaxInfo, ManufacturerId, SystemTitle, AuthenticationKey, BlockCipherKey, SerialPort);
+      if GenerateLN <> '' then
+        GenerateCertificates(p, GenerateLN)
+      else if readObjects = '' Then
         p.ReadAll(outputFile)
       Else
       begin
@@ -287,20 +311,21 @@ begin
         begin
           tmp := o.Split([':']);
           obj := p.Client.Objects.FindByLN(TObjectType.otNone, tmp[0]);
-          p.Read(obj, StrToInt(tmp[1]));
+          if obj = nil then raise Exception.Create('Unknown object ' + tmp[0]);
+          WriteLn(Format('Attribute %s value: %s', [tmp[1], p.GetValueAsString(p.Read(obj, StrToInt(tmp[1])))]));
         end;
       end;
     except
       on E: Exception do
-        writeln('Error! ' + E.Message);
+        begin ExitCode := 1; writeln('Error! ' + E.Message); end;
     end;
     finally
       //Xml needs this.
-      CoUnInitialize;
+      {$IFNDEF FPC}CoUnInitialize;{$ENDIF}
       FreeAndNil(p);
     end;
   except
     on E: Exception do
-      Writeln(E.ClassName, ': ', E.Message);
+      begin ExitCode := 1; Writeln(E.ClassName, ': ', E.Message); end;
   end;
 end.

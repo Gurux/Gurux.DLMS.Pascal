@@ -39,6 +39,7 @@ Gurux.DLMS.SecurityPolicy,
 Gurux.DLMS.SecuritySuite;
 
 type
+  ESecurityError = class(Exception);
 TGXCiphering = class
   strict private
   FInvocationCounter: LongWord;
@@ -172,21 +173,21 @@ end;
 
 procedure TGXCiphering.set_DedicatedKey(Value: TBytes);
 begin
-  if ((value <> nil) and (Length(value) <> 16)) then
+  if ((value <> nil) and ((Length(value) <> 16) and (Length(value) <> 32))) then
     raise Exception.Create('Invalid Dedicated key.');
   FDedicatedKey := value;
 end;
 
 procedure TGXCiphering.set_BlockCipherKey(Value: TBytes);
 begin
-  if ((value <> nil) and (Length(value) <> 16)) then
+  if ((value <> nil) and ((Length(value) <> 16) and (Length(value) <> 32))) then
     raise Exception.Create('Invalid Block Cipher Key.');
   FBlockCipherKey := value;
 end;
 
 procedure TGXCiphering.set_AuthenticationKey(Value: TBytes);
 begin
-  if ((value <> nil) and (Length(value) <> 16)) then
+  if ((value <> nil) and ((Length(value) <> 16) and (Length(value) <> 32))) then
     raise Exception.Create('Invalid Authentication Key.');
   FAuthenticationKey := value;
 end;
@@ -218,9 +219,11 @@ var
   tmp: TBytes;
 begin
   Result := TAesGcmParameter.Create(title, key, AuthenticationKey);
-  tmp := TGXDLMSChippering.DecryptAesGcm(Result, data);
-  data.Clear();
-  data.SetArray(tmp);
+  try
+    try tmp := TGXDLMSChippering.DecryptAesGcm(Result, data);
+    except on E: Exception do raise ESecurityError.Create(E.Message); end;
+    data.Clear(); data.SetArray(tmp);
+  except Result.Free; raise; end;
 end;
 
 procedure TGXCiphering.Reset;

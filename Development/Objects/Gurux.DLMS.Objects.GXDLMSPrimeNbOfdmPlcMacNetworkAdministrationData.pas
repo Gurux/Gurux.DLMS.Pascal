@@ -1,34 +1,29 @@
-//
-// --------------------------------------------------------------------------
-//  Gurux Ltd
-//
-//
-//
-// Filename:        $HeadURL$
-//
-// Version:         $Revision$,
-//                  $Date$
-//                  $Author$
-//
-// Copyright (c) Gurux Ltd
-//
-//---------------------------------------------------------------------------
-//
-//  DESCRIPTION
-//
-// This file is a part of Gurux Device Framework.
-//
-// Gurux Device Framework is Open Source software; you can redistribute it
-// and/or modify it under the terms of the GNU General Public License
-// as published by the Free Software Foundation; version 2 of the License.
-// Gurux Device Framework is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-// See the GNU General Public License for more details.
-//
-// This code is licensed under the GNU General Public License v2.
-// Full text may be retrieved at http://www.gnu.org/licenses/gpl-2.0.txt
-//---------------------------------------------------------------------------
+{ --------------------------------------------------------------------------
+  Gurux Ltd
+
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
 
 unit Gurux.DLMS.Objects.GXDLMSPrimeNbOfdmPlcMacNetworkAdministrationData;
 
@@ -38,14 +33,15 @@ uses GXCommon,
 SysUtils,
 Rtti,
 GXByteBuffer,
-System.Generics.Collections,
+Generics.Collections,
 Gurux.DLMS.ObjectType,
 Gurux.DLMS.DataType,
 Gurux.DLMS.GXDLMSObject,
 Gurux.DLMS.Objects.GXMacMulticastEntry,
 Gurux.DLMS.Objects.GXMacDirectTable,
 Gurux.DLMS.Objects.GXMacAvailableSwitch,
-Gurux.DLMS.Objects.GXMacPhyCommunication;
+Gurux.DLMS.Objects.GXMacPhyCommunication,
+  Gurux.DLMS.Compatibility;
 
 type
 // Online help:
@@ -78,7 +74,7 @@ TGXDLMSPrimeNbOfdmPlcMacNetworkAdministrationData = class(TGXDLMSObject)
   destructor Destroy;override;
   constructor Create; overload;
   constructor Create(ln: string); overload;
-  constructor Create(ln: string; sn: System.UInt16); overload;
+  constructor Create(ln: string; sn: UInt16); overload;
 
     // List of entries in multicast switching table.
   property MulticastEntries: TObjectList<TGXMacMulticastEntry> read FMulticastEntries;
@@ -114,7 +110,7 @@ begin
   Create(ln, 0);
 end;
 
-constructor TGXDLMSPrimeNbOfdmPlcMacNetworkAdministrationData.Create(ln: string; sn: System.UInt16);
+constructor TGXDLMSPrimeNbOfdmPlcMacNetworkAdministrationData.Create(ln: string; sn: UInt16);
 begin
   inherited Create(TObjectType.otPrimeNbOfdmPlcMacNetworkAdministrationData, ln, sn);
   FMulticastEntries := TObjectList<TGXMacMulticastEntry>.Create;
@@ -249,7 +245,7 @@ begin
       TGXCommon.SetData(bb, TDataType.dtInt16, it.DestinationSId);
       TGXCommon.SetData(bb, TDataType.dtInt16, it.DestinationLnId);
       TGXCommon.SetData(bb, TDataType.dtInt16, it.DestinationLcId);
-      TGXCommon.SetData(bb, TDataType.dtOctetString, TValue.From(it.Did));
+      TGXCommon.SetData(bb, TDataType.dtOctetString, TValue.From<TBytes>(it.Did));
     end;
     Result := bb.ToArray;
   finally
@@ -270,7 +266,7 @@ begin
     begin
       bb.SetUInt8(Integer(TDataType.dtStructure));
       bb.SetUInt8(5);
-      TGXCommon.SetData(bb, TDataType.dtOctetString, TValue.From(it.Sna));
+      TGXCommon.SetData(bb, TDataType.dtOctetString, TValue.From<TBytes>(it.Sna));
       TGXCommon.SetData(bb, TDataType.dtInt32, it.LsId);
       TGXCommon.SetData(bb, TDataType.dtInt16, it.Level);
       TGXCommon.SetData(bb, TDataType.dtInt16, it.RxLevel);
@@ -295,7 +291,7 @@ begin
     begin
       bb.SetUInt8(Integer(TDataType.dtStructure));
       bb.SetUInt8(9);
-      TGXCommon.SetData(bb, TDataType.dtOctetString, TValue.From(it.Eui));
+      TGXCommon.SetData(bb, TDataType.dtOctetString, TValue.From<TBytes>(it.Eui));
       TGXCommon.SetData(bb, TDataType.dtInt16, it.TxPower);
       TGXCommon.SetData(bb, TDataType.dtInt16, it.TxCoding);
       TGXCommon.SetData(bb, TDataType.dtInt16, it.RxCoding);
@@ -314,12 +310,12 @@ end;
 function TGXDLMSPrimeNbOfdmPlcMacNetworkAdministrationData.GetValue(e: TValueEventArgs): TValue;
 begin
   case e.Index of
-  1: Result := TValue.From(TGXDLMSObject.GetLogicalName(FLogicalName));
-  2: Result := TValue.From(GetMulticastEntries());
-  3: Result := TValue.From(GetSwitchTable());
-  4: Result := TValue.From(GetDirectTable());
-  5: Result :=  TValue.From(GetAvailableSwitches());
-  6: Result := TValue.From(GetCommunications());
+  1: Result := TValue.From<TBytes>(TGXDLMSObject.GetLogicalName(FLogicalName));
+  2: Result := TValue.From<TBytes>(GetMulticastEntries());
+  3: Result := TValue.From<TBytes>(GetSwitchTable());
+  4: Result := TValue.From<TBytes>(GetDirectTable());
+  5: Result :=  TValue.From<TBytes>(GetAvailableSwitches());
+  6: Result := TValue.From<TBytes>(GetCommunications());
   else
     raise Exception.Create('GetValue failed. Invalid attribute index.');
   end;
@@ -336,7 +332,7 @@ begin
   begin
     for it in value do
     begin
-      tmp := it.AsType<TArray<TValue>>();
+      tmp := it.AsType<TGXValueArray>();
       v := TGXMacMulticastEntry.Create();
       v.Id := tmp[0].AsInteger;
       v.Members := tmp[1].AsInteger;
@@ -370,7 +366,7 @@ begin
   begin
     for it in value do
     begin
-      tmp := it.AsType<TArray<TValue>>();
+      tmp := it.AsType<TGXValueArray>();
       v := TGXMacDirectTable.Create();
       v.SourceSId := tmp[0].AsInteger;
       v.SourceLnId := tmp[1].AsInteger;
@@ -378,7 +374,7 @@ begin
       v.DestinationSId := tmp[3].AsInteger;
       v.DestinationLnId := tmp[4].AsInteger;
       v.DestinationLcId := tmp[5].AsInteger;
-      v.Did := tmp[6].AsType<TBytes>;
+      v.Did := tmp[6].AsType<TBytes>();
       DirectTable.Add(v);
     end;
   end;
@@ -395,9 +391,9 @@ begin
   begin
     for it in value do
     begin
-      tmp := it.AsType<TArray<TValue>>();
+      tmp := it.AsType<TGXValueArray>();
       v := TGXMacAvailableSwitch.Create();
-      v.Sna := tmp[0].AsType<TBytes>;
+      v.Sna := tmp[0].AsType<TBytes>();
       v.LsId := tmp[1].AsInteger;
       v.Level := tmp[2].AsInteger;
       v.RxLevel := tmp[3].AsInteger;
@@ -418,9 +414,9 @@ begin
   begin
     for it in value do
     begin
-      tmp := it.AsType<TArray<TValue>>();
+      tmp := it.AsType<TGXValueArray>();
       v := TGXMacPhyCommunication.Create();
-      v.Eui := tmp[0].AsType<TBytes>;
+      v.Eui := tmp[0].AsType<TBytes>();
       v.TxPower := tmp[1].AsInteger;
       v.TxCoding := tmp[2].AsInteger;
       v.RxCoding := tmp[3].AsInteger;
@@ -438,11 +434,11 @@ procedure TGXDLMSPrimeNbOfdmPlcMacNetworkAdministrationData.SetValue(e: TValueEv
 begin
   case e.Index of
   1: FLogicalName := TGXCommon.ToLogicalName(e.Value);
-  2: SetMulticastEntry(e.Value.AsType<TArray<TValue>>);
-  3: SetSwitchTable(e.Value.AsType<TArray<TValue>>);
-  4: SetDirectTable(e.Value.AsType<TArray<TValue>>);
-  5: SetAvailableSwitches(e.Value.AsType<TArray<TValue>>);
-  6: SetCommunications(e.Value.AsType<TArray<TValue>>);
+  2: SetMulticastEntry(e.Value.AsType<TGXValueArray>());
+  3: SetSwitchTable(e.Value.AsType<TGXValueArray>());
+  4: SetDirectTable(e.Value.AsType<TGXValueArray>());
+  5: SetAvailableSwitches(e.Value.AsType<TGXValueArray>());
+  6: SetCommunications(e.Value.AsType<TGXValueArray>());
   else
     raise Exception.Create('SetValue failed. Invalid attribute index.');
   end;

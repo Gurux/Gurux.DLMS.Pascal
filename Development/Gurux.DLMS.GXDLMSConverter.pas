@@ -1,45 +1,42 @@
-//
-// --------------------------------------------------------------------------
-//  Gurux Ltd
-// 
-//
-//
-// Filename:        $HeadURL$
-//
-// Version:         $Revision$,
-//                  $Date$
-//                  $Author$
-//
-// Copyright (c) Gurux Ltd
-//
-//---------------------------------------------------------------------------
-//
-//  DESCRIPTION
-//
-// This file is a part of Gurux Device Framework.
-//
-// Gurux Device Framework is Open Source software; you can redistribute it
-// and/or modify it under the terms of the GNU General Public License 
-// as published by the Free Software Foundation; version 2 of the License.
-// Gurux Device Framework is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of 
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. 
-// See the GNU General Public License for more details.
-//
-// This code is licensed under the GNU General Public License v2.
-// Full text may be retrieved at http://www.gnu.org/licenses/gpl-2.0.txt
-//---------------------------------------------------------------------------
+{ --------------------------------------------------------------------------
+  Gurux Ltd
 
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
+
+/// Converts Gurux protocol identifiers, object names and OBIS descriptions.
 unit Gurux.DLMS.GXDLMSConverter;
 
 interface
 
-uses System.TypInfo, GXCommon, System.Generics.Collections, System.Rtti, SysUtils, Gurux.DLMS.GXDateTime,
+uses TypInfo, GXCommon, Generics.Collections, Rtti, SysUtils, Gurux.DLMS.GXDateTime,
 Gurux.DLMS.GXDate, Gurux.DLMS.GXTime, Gurux.DLMS.DataType,
 Gurux.DLMS.GXStandardObisCodeCollection, Gurux.DLMS.ObjectType, Gurux.DLMS.GXStandardObisCode,
 Gurux.DLMS.GXDLMSObject, Gurux.DLMS.Authentication,
 Gurux.DLMS.AssociationResult, Gurux.DLMS.SourceDiagnostic,
-Gurux.DLMS.Security;
+Gurux.DLMS.Security,
+  Gurux.DLMS.Compatibility;
 
 type
   //DLMS Converter is used to get string value for enumeration types.
@@ -188,8 +185,8 @@ begin
     Result := TObjectType.otSCHEDULE
   else if value = 'GXDLMSScriptTable' Then
     Result := TObjectType.otSCRIPTTABLE
-  else if value = 'GXDLMSSMTPSetup' Then
-    Result := TObjectType.otSMTPSETUP
+  else if (value = 'GXDLMSSmtpSetup') or (value = 'GXDLMSSMTPSetup') then
+    Result := TObjectType.otSmtpSetup
   else if value = 'GXDLMSSpecialDaysTable' Then
     Result := TObjectType.otSPECIALDAYSTABLE
   else if value = 'GXDLMSStatusMapping' Then
@@ -218,6 +215,128 @@ begin
     Result := TObjectType.otGSMDIAGNOSTIC
   else if value = 'GXDLMSCompactData' Then
     Result := TObjectType.otCOMPACTDATA
+  else if value = 'GXDLMSArbitrator' then
+    Result := TObjectType.otArbitrator
+  else if value = 'GXDLMSArrayManager' then
+    Result := TObjectType.otArrayManager
+  else if value = 'GXDLMSAttestation' then
+    Result := TObjectType.otAttestation
+  else if value = 'GXDLMSCommunicationPortProtection' then
+    Result := TObjectType.otCommunicationPortProtection
+  else if value = 'GXDLMSDataProtection' then
+    Result := TObjectType.otDataProtection
+  else if value = 'GXDLMSFunctionControl' then
+    Result := TObjectType.otFunctionControl
+  else if value = 'GXDLMSG3Plc6LoWPan' then
+    Result := TObjectType.otG3Plc6LoWPan
+  else if value = 'GXDLMSG3PlcHybrid6LoWPANAdaptationLayerSetup' then
+    Result := TObjectType.otG3PlcHybrid6LoWPANAdaptationLayerSetup
+  else if value = 'GXDLMSG3PlcHybridRfMacLayerCounters' then
+    Result := TObjectType.otG3PlcHybridRfMacLayerCounters
+  else if value = 'GXDLMSG3PlcHybridRfMacSetup' then
+    Result := TObjectType.otG3PlcHybridRfMacSetup
+  else if value = 'GXDLMSG3PlcMacLayerCounters' then
+    Result := TObjectType.otG3PlcMacLayerCounters
+  else if value = 'GXDLMSG3PlcMacSetup' then
+    Result := TObjectType.otG3PlcMacSetup
+  else if value = 'GXDLMSHsplcCpasSetup' then
+    Result := TObjectType.otHsplcCpasSetup
+  else if value = 'GXDLMSHsplcHdlcSsasSetup' then
+    Result := TObjectType.otHsplcHdlcSsasSetup
+  else if value = 'GXDLMSHsplcIpSsasSetup' then
+    Result := TObjectType.otHsplcIpSsasSetup
+  else if value = 'GXDLMSHsplcMacSetup' then
+    Result := TObjectType.otHsplcMacSetup
+  else if value = 'GXDLMSIec61334432LlcSetup' then
+    Result := TObjectType.otIec61334_4_32LlcSetup
+  else if value = 'GXDLMSIEC6205541Attributes' then
+    Result := TObjectType.otIEC6205541Attributes
+  else if value = 'GXDLMSIec8802LlcType1Setup' then
+    Result := TObjectType.otIec8802LlcType1Setup
+  else if value = 'GXDLMSIec8802LlcType2Setup' then
+    Result := TObjectType.otIec8802LlcType2Setup
+  else if value = 'GXDLMSIec8802LlcType3Setup' then
+    Result := TObjectType.otIec8802LlcType3Setup
+  else if value = 'GXDLMSIsoIec14908Diagnostic' then
+    Result := TObjectType.otIsoIec14908Diagnostic
+  else if value = 'GXDLMSIsoIec14908Identification' then
+    Result := TObjectType.otIsoIec14908Identification
+  else if value = 'GXDLMSIsoIec14908ProtocolSetup' then
+    Result := TObjectType.otIsoIec14908ProtocolSetup
+  else if value = 'GXDLMSIsoIec14908Status' then
+    Result := TObjectType.otIsoIec14908Status
+  else if value = 'GXDLMSLoRaWanDiagnostic' then
+    Result := TObjectType.otLoRaWanDiagnostic
+  else if value = 'GXDLMSLoRaWanSetup' then
+    Result := TObjectType.otLoRaWanSetup
+  else if value = 'GXDLMSLteMonitoring' then
+    Result := TObjectType.otLteMonitoring
+  else if value = 'GXDLMSMBusDiagnostic' then
+    Result := TObjectType.otMBusDiagnostic
+  else if value = 'GXDLMSMBusPortSetup' then
+    Result := TObjectType.otMBusPortSetup
+  else if value = 'GXDLMSMeasurementDataMonitoring' then
+    Result := TObjectType.otMeasurementDataMonitoring
+  else if value = 'GXDLMSMplDiagnostic' then
+    Result := TObjectType.otMplDiagnostic
+  else if value = 'GXDLMSNtpSetup' then
+    Result := TObjectType.otNtpSetup
+  else if value = 'GXDLMSRplDiagnostic' then
+    Result := TObjectType.otRplDiagnostic
+  else if value = 'GXDLMSSchcLpwanDiagnostic' then
+    Result := TObjectType.otSchcLpwanDiagnostic
+  else if value = 'GXDLMSSchcLpwanSetup' then
+    Result := TObjectType.otSchcLpwanSetup
+  else if value = 'GXDLMSSensorManager' then
+    Result := TObjectType.otSensorManager
+  else if value = 'GXDLMSSFSKActiveInitiator' then
+    Result := TObjectType.otSFSKActiveInitiator
+  else if value = 'GXDLMSSFSKMacCounters' then
+    Result := TObjectType.otSFSKMacCounters
+  else if value = 'GXDLMSSFSKMacSynchronizationTimeouts' then
+    Result := TObjectType.otSFSKMacSynchronizationTimeouts
+  else if value = 'GXDLMSSFSKPhyMacSetUp' then
+    Result := TObjectType.otSFSKPhyMacSetUp
+  else if value = 'GXDLMSSFSKReportingSystemList' then
+    Result := TObjectType.otSFSKReportingSystemList
+  else if value = 'GXDLMSWirelessModeQchannel' then
+    Result := TObjectType.otWirelessModeQchannel
+  else if value = 'GXDLMSWiSunDiagnostic' then
+    Result := TObjectType.otWiSunDiagnostic
+  else if value = 'GXDLMSWiSunSetup' then
+    Result := TObjectType.otWiSunSetup
+  else if value = 'GXDLMSZigBeeNetworkControl' then
+    Result := TObjectType.otZigBeeNetworkControl
+  else if value = 'GXDLMSZigBeeSasApsFragmentation' then
+    Result := TObjectType.otZigBeeSasApsFragmentation
+  else if value = 'GXDLMSZigBeeSasJoin' then
+    Result := TObjectType.otZigBeeSasJoin
+  else if value = 'GXDLMSZigBeeSasStartup' then
+    Result := TObjectType.otZigBeeSasStartup
+  else if value = 'GXDLMSZigBeeTunnelSetup' then
+    Result := TObjectType.otZigBeeTunnelSetup
+  else if value = 'GXDLMSTariffPlan' then
+    Result := TObjectType.otTariffPlan
+  else if value = 'GXDLMSCoAPDiagnostic' then
+    Result := TObjectType.otCoAPDiagnostic
+  else if value = 'GXDLMSCoAPSetup' then
+    Result := TObjectType.otCoAPSetup
+  else if value = 'GXDLMSHdlcSetup' then
+    Result := TObjectType.otIecHdlcSetup
+  else if value = 'GXDLMSLlcSscsSetup' then
+    Result := TObjectType.otLlcSscsSetup
+  else if value = 'GXDLMSPrimeNbOfdmPlcApplicationsIdentification' then
+    Result := TObjectType.otPrimeNbOfdmPlcApplicationsIdentification
+  else if value = 'GXDLMSPrimeNbOfdmPlcMacCounters' then
+    Result := TObjectType.otPrimeNbOfdmPlcMacCounters
+  else if value = 'GXDLMSPrimeNbOfdmPlcMacFunctionalParameters' then
+    Result := TObjectType.otPrimeNbOfdmPlcMacFunctionalParameters
+  else if value = 'GXDLMSPrimeNbOfdmPlcMacNetworkAdministrationData' then
+    Result := TObjectType.otPrimeNbOfdmPlcMacNetworkAdministrationData
+  else if value = 'GXDLMSPrimeNbOfdmPlcMacSetup' then
+    Result := TObjectType.otPrimeNbOfdmPlcMacSetup
+  else if value = 'GXDLMSPrimeNbOfdmPlcPhysicalLayerCounters' then
+    Result := TObjectType.otPrimeNbOfdmPlcPhysicalLayerCounters
   else
     raise Exception.CreateFmt('Enum %s not found', [value]);
 end;
@@ -278,6 +397,62 @@ begin
     otCharge: Result := 'GXDLMSCharge';
     otTokenGateway: Result := 'GXDLMSTokenGateway';
     otGSMDiagnostic: Result := 'GXDLMSGSMDiagnostic';
+    otArbitrator: Result := 'GXDLMSArbitrator';
+    otArrayManager: Result := 'GXDLMSArrayManager';
+    otAttestation: Result := 'GXDLMSAttestation';
+    otCommunicationPortProtection: Result := 'GXDLMSCommunicationPortProtection';
+    otDataProtection: Result := 'GXDLMSDataProtection';
+    otFunctionControl: Result := 'GXDLMSFunctionControl';
+    otG3Plc6LoWPan: Result := 'GXDLMSG3Plc6LoWPan';
+    otG3PlcHybrid6LoWPANAdaptationLayerSetup: Result := 'GXDLMSG3PlcHybrid6LoWPANAdaptationLayerSetup';
+    otG3PlcHybridRfMacLayerCounters: Result := 'GXDLMSG3PlcHybridRfMacLayerCounters';
+    otG3PlcHybridRfMacSetup: Result := 'GXDLMSG3PlcHybridRfMacSetup';
+    otG3PlcMacLayerCounters: Result := 'GXDLMSG3PlcMacLayerCounters';
+    otG3PlcMacSetup: Result := 'GXDLMSG3PlcMacSetup';
+    otHsplcCpasSetup: Result := 'GXDLMSHsplcCpasSetup';
+    otHsplcHdlcSsasSetup: Result := 'GXDLMSHsplcHdlcSsasSetup';
+    otHsplcIpSsasSetup: Result := 'GXDLMSHsplcIpSsasSetup';
+    otHsplcMacSetup: Result := 'GXDLMSHsplcMacSetup';
+    otIec61334_4_32LlcSetup: Result := 'GXDLMSIec61334432LlcSetup';
+    otIEC6205541Attributes: Result := 'GXDLMSIEC6205541Attributes';
+    otIec8802LlcType1Setup: Result := 'GXDLMSIec8802LlcType1Setup';
+    otIec8802LlcType2Setup: Result := 'GXDLMSIec8802LlcType2Setup';
+    otIec8802LlcType3Setup: Result := 'GXDLMSIec8802LlcType3Setup';
+    otIsoIec14908Diagnostic: Result := 'GXDLMSIsoIec14908Diagnostic';
+    otIsoIec14908Identification: Result := 'GXDLMSIsoIec14908Identification';
+    otIsoIec14908ProtocolSetup: Result := 'GXDLMSIsoIec14908ProtocolSetup';
+    otIsoIec14908Status: Result := 'GXDLMSIsoIec14908Status';
+    otLoRaWanDiagnostic: Result := 'GXDLMSLoRaWanDiagnostic';
+    otLoRaWanSetup: Result := 'GXDLMSLoRaWanSetup';
+    otLteMonitoring: Result := 'GXDLMSLteMonitoring';
+    otMBusDiagnostic: Result := 'GXDLMSMBusDiagnostic';
+    otMBusPortSetup: Result := 'GXDLMSMBusPortSetup';
+    otMeasurementDataMonitoring: Result := 'GXDLMSMeasurementDataMonitoring';
+    otMplDiagnostic: Result := 'GXDLMSMplDiagnostic';
+    otRplDiagnostic: Result := 'GXDLMSRplDiagnostic';
+    otSchcLpwanDiagnostic: Result := 'GXDLMSSchcLpwanDiagnostic';
+    otSchcLpwanSetup: Result := 'GXDLMSSchcLpwanSetup';
+    otSensorManager: Result := 'GXDLMSSensorManager';
+    otSFSKActiveInitiator: Result := 'GXDLMSSFSKActiveInitiator';
+    otSFSKMacCounters: Result := 'GXDLMSSFSKMacCounters';
+    otSFSKMacSynchronizationTimeouts: Result := 'GXDLMSSFSKMacSynchronizationTimeouts';
+    otSFSKPhyMacSetUp: Result := 'GXDLMSSFSKPhyMacSetUp';
+    otSFSKReportingSystemList: Result := 'GXDLMSSFSKReportingSystemList';
+    otWiSunDiagnostic: Result := 'GXDLMSWiSunDiagnostic';
+    otWiSunSetup: Result := 'GXDLMSWiSunSetup';
+    otZigBeeNetworkControl: Result := 'GXDLMSZigBeeNetworkControl';
+    otZigBeeTunnelSetup: Result := 'GXDLMSZigBeeTunnelSetup';
+    otTariffPlan: Result := 'GXDLMSTariffPlan';
+    otCoAPDiagnostic: Result := 'GXDLMSCoAPDiagnostic';
+    otCoAPSetup: Result := 'GXDLMSCoAPSetup';
+    otCompactData: Result := 'GXDLMSCompactData';
+    otLlcSscsSetup: Result := 'GXDLMSLlcSscsSetup';
+    otPrimeNbOfdmPlcApplicationsIdentification: Result := 'GXDLMSPrimeNbOfdmPlcApplicationsIdentification';
+    otPrimeNbOfdmPlcMacCounters: Result := 'GXDLMSPrimeNbOfdmPlcMacCounters';
+    otPrimeNbOfdmPlcMacFunctionalParameters: Result := 'GXDLMSPrimeNbOfdmPlcMacFunctionalParameters';
+    otPrimeNbOfdmPlcMacNetworkAdministrationData: Result := 'GXDLMSPrimeNbOfdmPlcMacNetworkAdministrationData';
+    otPrimeNbOfdmPlcMacSetup: Result := 'GXDLMSPrimeNbOfdmPlcMacSetup';
+    otPrimeNbOfdmPlcPhysicalLayerCounters: Result := 'GXDLMSPrimeNbOfdmPlcPhysicalLayerCounters';
     else
       Result := 'Manufacturer specific';
   end;

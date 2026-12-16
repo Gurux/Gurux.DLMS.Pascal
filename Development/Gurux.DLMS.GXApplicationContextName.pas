@@ -46,6 +46,7 @@ TGXApplicationContextName = class
   FCountryName : Word;
 
  public
+  constructor Create;
   property LogicalName: string read FLogicalName write FLogicalName;
 
   property JointIsoCtt: byte read FJointIsoCtt write FJointIsoCtt;
@@ -65,6 +66,13 @@ TGXApplicationContextName = class
 end;
 
 implementation
+constructor TGXApplicationContextName.Create;
+begin
+ inherited Create; FJointIsoCtt:=2; FCountry:=16; FCountryName:=756;
+ FIdentifiedOrganization:=5; FDlmsUA:=8; FApplicationContext:=1;
+ FContextId:=TApplicationContextName.LogicalName;
+end;
+
 
 function TGXApplicationContextName.ToString: string;
 begin

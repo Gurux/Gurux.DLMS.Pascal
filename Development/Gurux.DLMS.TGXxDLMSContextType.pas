@@ -15,6 +15,7 @@ TGXxDLMSContextType = class
   FCypheringInfo : TBytes;
 
  public
+  constructor Create;
   property Conformance: TConformance read FConformance write FConformance;
 
   property MaxReceivePduSize: Word read FMaxReceivePduSize write FMaxReceivePduSize;
@@ -30,5 +31,8 @@ TGXxDLMSContextType = class
 end;
 
 implementation
+constructor TGXxDLMSContextType.Create;
+begin inherited Create; FDlmsVersionNumber:=6; FMaxReceivePduSize:=1024; FMaxSendPduSize:=1024; end;
+
 
 end.

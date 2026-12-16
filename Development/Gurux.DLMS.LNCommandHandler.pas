@@ -1,34 +1,29 @@
-//
-// --------------------------------------------------------------------------
-//  Gurux Ltd
-// 
-//
-//
-// Filename:        $HeadURL$
-//
-// Version:         $Revision$,
-//                  $Date$
-//                  $Author$
-//
-// Copyright (c) Gurux Ltd
-//
-//---------------------------------------------------------------------------
-//
-//  DESCRIPTION
-//
-// This file is a part of Gurux Device Framework.
-//
-// Gurux Device Framework is Open Source software; you can redistribute it
-// and/or modify it under the terms of the GNU General Public License 
-// as published by the Free Software Foundation; version 2 of the License.
-// Gurux Device Framework is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of 
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. 
-// See the GNU General Public License for more details.
-//
-// This code is licensed under the GNU General Public License v2. 
-// Full text may be retrieved at http://www.gnu.org/licenses/gpl-2.0.txt
-//---------------------------------------------------------------------------
+{ --------------------------------------------------------------------------
+  Gurux Ltd
+
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
 
 unit Gurux.DLMS.LNCommandHandler;
 
@@ -40,7 +35,8 @@ Gurux.DLMS.GXDLMSLNParameters, TranslatorOutputType, AccessServiceCommandType,
 Gurux.DLMS.GXReplyData, Gurux.DLMS.DataType, Gurux.DLMS.GXDateTime,
 Gurux.DLMS.GXDLMSServerNotifier,
 Gurux.DLMS.ActionRequestType,
-Gurux.DLMS.GXDLMSConnectionEventArgs;
+Gurux.DLMS.GXDLMSConnectionEventArgs,
+  Gurux.DLMS.Compatibility;
 
 type
 
@@ -284,6 +280,7 @@ begin
         xml.AppendEndTag(LONGWORD(TTranslatorTags.AccessParameters));
         xml.AppendEndTag(LONGWORD(TTranslatorTags.AccessSelection));
     end;
+    Exit;
   end;
   if selection <> 0 Then
   begin
@@ -331,7 +328,7 @@ begin
             if ((obj is TGXDLMSAssociationLogicalName)
                     or (obj is TGXDLMSAssociationShortName)) and (attributeIndex = 1) Then
             begin
-                TGXDLMS.AppendData(obj, attributeIndex, bb, TValue.From(TBytes.Create(0, 0, 40, 0, 0, 255)));
+                TGXDLMS.AppendData(obj, attributeIndex, bb, TValue.From<TBytes>(TBytes.Create(0, 0, 40, 0, 0, 255)));
             end
             else
             begin
@@ -402,7 +399,7 @@ class procedure TGXDLMSLNCommandHandler.GetRequestWithList(
     xml: TGXDLMSTranslatorStructure;
     cipheredCommand: TCommand);
 var
-  pos, cnt: LONGWORD;
+  pos, cnt: Integer;
   ci: TObjectType;
   ln: TBytes;
   selection, attributeIndex: BYTE;
@@ -415,7 +412,7 @@ begin
     xml.AppendStartTag(LONGWORD(TTranslatorTags.AttributeDescriptorList), 'Qty', xml.IntegerToHex(cnt, 2), false);
   end;
   SetLength(ln, 6);
-  for pos := 0 to cnt do
+  for pos := 0 to cnt - 1 do
   begin
     ci := TObjectType(data.GetUInt16());
     data.Get(ln);
@@ -443,7 +440,7 @@ begin
 
       tmp := TGXDLMSObject.toLogicalName(ln);
       xml.AppendComment(tmp);
-      tmp := TGXByteBuffer.ToHexString(ln);
+      tmp := TGXByteBuffer.ToHexString(ln, False, 0, Length(ln));
       xml.AppendLine(LONGWORD(TTranslatorTags.InstanceId), '', tmp);
       tmp := xml.IntegerToHex(attributeIndex, 2);
       xml.AppendLine(LONGWORD(TTranslatorTags.AttributeId), '', tmp);
@@ -493,8 +490,7 @@ begin
     GetRequestNextDataBlock(settings, server, invokeID, data, replyData, xml, false, cipheredCommand)
   else if ct = TGetCommandType.ctWithList Then
     // Get request with a list.
-    GetRequestWithList(settings, invokeID, data, replyData, xml, cipheredCommand)
-  else
+    GetRequestWithList(settings, invokeID, data, replyData, xml, cipheredCommand);
   if xml <> Nil Then
   begin
     xml.AppendEndTag(TCommand.GetRequest, LONGWORD(ct));
@@ -917,7 +913,7 @@ begin
                       bb.SetUInt8(1);
                       //Add parameters error code.
                       bb.SetUInt8(0);
-                      TGXCommon.SetData(bb, TGXDLMSConverter.GetDLMSDataType(TValue.From(actionReply)), TValue.From(actionReply));
+                      TGXCommon.SetData(bb, TGXDLMSConverter.GetDLMSDataType(TValue.From<TBytes>(actionReply)), TValue.From<TBytes>(actionReply));
                     end
                     else
                     begin
@@ -998,6 +994,11 @@ begin
           xml.AppendStartTag(TCommand.MethodRequest, tp);
           str := xml.IntegerToHex(invokeId, 2);
           xml.AppendLine(Integer(TTranslatorTags.InvokeId), '', str);
+          ci := data.GetUInt16;
+          SetLength(ln, 6);
+          data.Get(ln);
+          id := data.GetUInt8;
+          selection := data.GetUInt8;
           AppendMethodDescriptor(xml, ci, ln, id);
           if selection <> 0 Then
           begin
@@ -1015,6 +1016,7 @@ begin
           xml.AppendEndTag(TCommand.MethodRequest, tp);
       end;
       xml.AppendEndTag(LONGWORD(TCommand.MethodRequest));
+      Exit;
   end;
   MethodRequest(settings, TActionRequestType(tp), invokeID, server, data, connectionInfo, replyData, xml, cipheredCommand);
 end;
@@ -1050,7 +1052,7 @@ begin
   cnt := TGXCommon.GetObjectCount(data);
   if xml <> Nil Then
   begin
-    tmp2 := xml.IntegerToHex(settings.LongInvokeID, 4, false);
+    tmp2 := xml.IntegerToHex(settings.LongInvokeID, 2, false);
     xml.AppendStartTag(LONGWORD(TCommand.AccessRequest));
     xml.AppendLine(LONGWORD(TTranslatorTags.LongInvokeId), '', tmp2);
     tmp2 := TGXByteBuffer.ToHexString(tmp, false, 0, Length(tmp));
@@ -1140,7 +1142,7 @@ begin
     SetLength(tmp, ch);
     reply.Data.Get(tmp);
     value := TGXCommon.ChangeType(tmp, TDataType.dtDateTime);
-    reply.Time := value.AsType<TGXDateTime>.LocalTime;
+    reply.Time := value.AsType<TGXDateTime>().LocalTime;
   end;
   if reply.Xml <> Nil Then
   begin

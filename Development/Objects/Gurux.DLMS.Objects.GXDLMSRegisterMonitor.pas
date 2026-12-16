@@ -1,42 +1,38 @@
-//
-// --------------------------------------------------------------------------
-//  Gurux Ltd
-//
-//
-//
-// Filename:        $HeadURL$
-//
-// Version:         $Revision$,
-//                  $Date$
-//                  $Author$
-//
-// Copyright (c) Gurux Ltd
-//
-//---------------------------------------------------------------------------
-//
-//  DESCRIPTION
-//
-// This file is a part of Gurux Device Framework.
-//
-// Gurux Device Framework is Open Source software; you can redistribute it
-// and/or modify it under the terms of the GNU General Public License
-// as published by the Free Software Foundation; version 2 of the License.
-// Gurux Device Framework is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-// See the GNU General Public License for more details.
-//
-// This code is licensed under the GNU General Public License v2.
-// Full text may be retrieved at http://www.gnu.org/licenses/gpl-2.0.txt
-//---------------------------------------------------------------------------
+{ --------------------------------------------------------------------------
+  Gurux Ltd
+
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
 
 unit Gurux.DLMS.Objects.GXDLMSRegisterMonitor;
 
 interface
 
-uses GXCommon, SysUtils, Rtti, System.Generics.Collections,
+uses GXCommon, SysUtils, Rtti, Generics.Collections,
 Gurux.DLMS.ObjectType, Gurux.DLMS.DataType, Gurux.DLMS.GXDLMSObject,
-Gurux.DLMS.GXDLMSMonitoredValue, Gurux.DLMS.GXDLMSActionSet, GXByteBuffer;
+Gurux.DLMS.GXDLMSMonitoredValue, Gurux.DLMS.GXDLMSActionSet, GXByteBuffer,
+  Gurux.DLMS.Compatibility;
 
 type
 TGXDLMSRegisterMonitor = class(TGXDLMSObject)
@@ -47,7 +43,7 @@ TGXDLMSRegisterMonitor = class(TGXDLMSObject)
   destructor Destroy;override;
   constructor Create; overload;
   constructor Create(ln: string); overload;
-  constructor Create(ln: string; sn: System.UInt16); overload;
+  constructor Create(ln: string; sn: UInt16); overload;
 
   property Thresholds: TArray<TValue> read FThresholds write FThresholds;
 
@@ -68,6 +64,11 @@ end;
 
 implementation
 
+type
+  // Named specialization for checked TValue boxing.
+  TGXRegisterMonitorBoxed1 = TObjectList<TGXDLMSActionSet>;
+
+
 constructor TGXDLMSRegisterMonitor.Create;
 begin
   inherited Create(TObjectType.otRegisterMonitor);
@@ -80,7 +81,7 @@ begin
   Create(ln, 0);
 end;
 
-constructor TGXDLMSRegisterMonitor.Create(ln: string; sn: System.UInt16);
+constructor TGXDLMSRegisterMonitor.Create(ln: string; sn: UInt16);
 begin
   inherited Create(TObjectType.otRegisterMonitor, ln, sn);
   FMonitoredValue := TGXDLMSMonitoredValue.Create();
@@ -96,7 +97,7 @@ end;
 
 function TGXDLMSRegisterMonitor.GetValues() : TArray<TValue>;
 begin
-  Result := TArray<TValue>.Create(FLogicalName, TValue.From(FThresholds), TValue.From(FMonitoredValue), TValue.From(FActions));
+  Result := TArray<TValue>.Create(FLogicalName, TValue.From<TGXValueArray>(FThresholds), TValue.From<TGXDLMSMonitoredValue>(FMonitoredValue), TValue.From<TGXRegisterMonitorBoxed1>(FActions));
 end;
 
 function TGXDLMSRegisterMonitor.GetAttributeIndexToRead(All: Boolean): TArray<Integer>;
@@ -142,11 +143,11 @@ begin
   end
   else if index = 2 then
   begin
-    Result := inherited GetDataType(index);
+    Result := TDataType.dtArray;
   end
   else if index = 3 then
   begin
-    Result := TDataType.dtArray;
+    Result := TDataType.dtStructure;
   end
   else if index = 4 then
   begin
@@ -164,18 +165,19 @@ var
 begin
   if e.Index = 1 then
   begin
-    Result := TValue.From(TGXDLMSObject.GetLogicalName(FLogicalName));
+    Result := TValue.From<TBytes>(TGXDLMSObject.GetLogicalName(FLogicalName));
   end
   else if e.Index = 2 then
   begin
     data := TGXByteBuffer.Create;
     try
-      data.Add(Integer(TDataType.dtArray));
+      data.SetUInt8(Integer(TDataType.dtArray));
       data.setUint8(Length(FThresholds));
       for it2 in FThresholds do
       begin
         TGXCommon.SetData(data, TGXCommon.GetDLMSDataType(it2), it2);
       end;
+      Result:=TValue.From<TBytes>(data.ToArray);
     finally
       data.Free;
     end;
@@ -184,13 +186,13 @@ begin
   begin
     data := TGXByteBuffer.Create;
     try
-      data.Add(Integer(TDataType.dtStructure));
-      data.Add(3);
+      data.SetUInt8(Integer(TDataType.dtStructure));
+      data.SetUInt8(3);
       TGXCommon.SetData(data, TDataType.dtUInt16, Integer(MonitoredValue.ObjectType)); //ClassID
       //Logical name.
-      TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From(TGXDLMSObject.GetLogicalName(MonitoredValue.LogicalName)));
+      TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From<TBytes>(TGXDLMSObject.GetLogicalName(MonitoredValue.LogicalName)));
       TGXCommon.SetData(data, TDataType.dtInt8, MonitoredValue.AttributeIndex); //Attribute Index
-      Result := TValue.From(data.ToArray());
+      Result := TValue.From<TBytes>(data.ToArray());
     finally
       FreeAndNil(data);
     end;
@@ -199,29 +201,29 @@ begin
   begin
     data := TGXByteBuffer.Create;
     try
-      data.Add(Integer(TDataType.dtStructure));
+      data.SetUInt8(Integer(TDataType.dtArray));
       if Actions = Nil Then
       begin
-        data.Add(0);
+        data.SetUInt8(0);
       end
       else
       begin
-          data.Add(FActions.Count);
+          TGXCommon.SetObjectCount(FActions.Count,data);
           for it in Actions do
           begin
-            data.Add(Integer(TDataType.dtStructure));
-            data.Add(2);
-            data.Add(Integer(TDataType.dtStructure));
-            data.Add(2);
-            TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From(TGXDLMSObject.GetLogicalName(it.ActionUp.LogicalName))); //Logical name.
+            data.SetUInt8(Integer(TDataType.dtStructure));
+            data.SetUInt8(2);
+            data.SetUInt8(Integer(TDataType.dtStructure));
+            data.SetUInt8(2);
+            TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From<TBytes>(TGXDLMSObject.GetLogicalName(it.ActionUp.LogicalName))); //Logical name.
             TGXCommon.SetData(data, TDataType.dtUInt16, it.ActionUp.ScriptSelector); //ScriptSelector
-            data.Add(Integer(TDataType.dtStructure));
-            data.Add(2);
-            TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From(TGXDLMSObject.GetLogicalName(it.ActionDown.LogicalName))); //Logical name.
+            data.SetUInt8(Integer(TDataType.dtStructure));
+            data.SetUInt8(2);
+            TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From<TBytes>(TGXDLMSObject.GetLogicalName(it.ActionDown.LogicalName))); //Logical name.
             TGXCommon.SetData(data, TDataType.dtUInt16, it.ActionDown.ScriptSelector); //ScriptSelector
           end
       end;
-      Result := TValue.From(data.ToArray());
+      Result := TValue.From<TBytes>(data.ToArray());
     finally
       FreeAndNil(data);
     end;
@@ -241,25 +243,25 @@ begin
   end
   else if e.Index = 2 Then
   begin
-    FThresholds := e.Value.AsType<TArray<TValue>>;
+    FThresholds := e.Value.AsType<TGXValueArray>();
   end
   else if e.Index = 3 Then
   begin
-    FMonitoredValue.ObjectType := TObjectType(e.Value.GetArrayElement(0).AsType<TValue>.AsInteger);
+    FMonitoredValue.ObjectType := TObjectType(e.Value.GetArrayElement(0).AsType<TValue>().AsInteger);
     FMonitoredValue.LogicalName := TGXCommon.ToLogicalName(e.Value.GetArrayElement(1));
-    FMonitoredValue.AttributeIndex := e.Value.GetArrayElement(2).AsType<TValue>.AsInteger;
+    FMonitoredValue.AttributeIndex := e.Value.GetArrayElement(2).AsType<TValue>().AsInteger;
   end
   else if e.Index = 4 Then
   begin
     FActions.Clear;
     if Not e.Value.IsEmpty Then
-      for action_set in e.Value.AsType<TArray<TValue>> do
+      for action_set in e.Value.AsType<TGXValueArray>() do
       begin
         set1 := TGXDLMSActionSet.Create();
         set1.ActionUp.LogicalName := TGXCommon.ToLogicalName(action_set.GetArrayElement(0));
-        set1.ActionUp.ScriptSelector := action_set.GetArrayElement(0).AsType<TValue>.GetArrayElement(1).AsType<TValue>.AsInteger;
+        set1.ActionUp.ScriptSelector := action_set.GetArrayElement(0).AsType<TValue>().GetArrayElement(1).AsType<TValue>().AsInteger;
         set1.ActionDown.LogicalName := TGXCommon.ToLogicalName(action_set.GetArrayElement(1));
-        set1.ActionDown.ScriptSelector := action_set.GetArrayElement(1).AsType<TValue>.GetArrayElement(1).AsType<TValue>.AsInteger;
+        set1.ActionDown.ScriptSelector := action_set.GetArrayElement(1).AsType<TValue>().GetArrayElement(1).AsType<TValue>().AsInteger;
         FActions.Add(set1);
       end;
   end

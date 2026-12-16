@@ -1,39 +1,34 @@
-//
-// --------------------------------------------------------------------------
-//  Gurux Ltd
-// 
-//
-//
-// Filename:        $HeadURL$
-//
-// Version:         $Revision$,
-//                  $Date$
-//                  $Author$
-//
-// Copyright (c) Gurux Ltd
-//
-//---------------------------------------------------------------------------
-//
-//  DESCRIPTION
-//
-// This file is a part of Gurux Device Framework.
-//
-// Gurux Device Framework is Open Source software; you can redistribute it
-// and/or modify it under the terms of the GNU General Public License 
-// as published by the Free Software Foundation; version 2 of the License.
-// Gurux Device Framework is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of 
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. 
-// See the GNU General Public License for more details.
-//
-// This code is licensed under the GNU General Public License v2. 
-// Full text may be retrieved at http://www.gnu.org/licenses/gpl-2.0.txt
-//---------------------------------------------------------------------------
+{ --------------------------------------------------------------------------
+  Gurux Ltd
+
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
 
 unit GXAPDU;
 
 interface
-uses SysUtils, Rtti,
+uses Gurux.DLMS.SecuritySuite, SysUtils, Rtti,
 GXByteBuffer,
 Gurux.DLMS.Authentication,
 Gurux.DLMS.AssociationResult,
@@ -61,7 +56,8 @@ TranslatorGeneralTags,
 Gurux.DLMS.GXBitString,
 Gurux.DLMS.TranslatorTags,
 Gurux.DLMS.GXDLMSConverter,
-Gurux.DLMS.Enums.ApplicationContextName;
+Gurux.DLMS.Enums.ApplicationContextName,
+  Gurux.DLMS.Compatibility;
 
 type
 
@@ -427,7 +423,7 @@ begin
     begin
       if (tmp and value) <> 0 Then
       begin
-        str := TTranslatorStandardTags.ConformanceToString(TConformance(tmp));
+        str := TTranslatorSimpleTags.ConformanceToString(TConformance(tmp));
         str := str + ' ';
         xml.Append(str);
       end;
@@ -651,7 +647,7 @@ begin
       if xml.OutputType = TTranslatorOutputType.SimpleXml Then
         xml.AppendEndTag(LONGWORD(TTranslatorGeneralTags.NegotiatedConformance))
       else if initiateRequest Then
-        xml.Append(LONGWORD(TTranslatorGeneralTags.NegotiatedQualityOfService), False);
+        xml.Append(LONGWORD(TTranslatorGeneralTags.NegotiatedConformance), False);
         // NegotiatedMaxPduSize
         xml.AppendLine(LONGWORD(TTranslatorGeneralTags.NegotiatedMaxPduSize),
             '', xml.IntegerToHex(settings.MaxPduSize, 4));
@@ -762,6 +758,11 @@ begin
         tmp := TGXDLMSChippering.DecryptAesGcm(p, data);
         data.Clear();
         data.SetArray(tmp);
+        if settings.IsServer then begin
+          if (p.InvocationCounter<settings.ExpectedInvocationCounter) or (p.InvocationCounter=High(UInt32)) or
+             (p.SecuritySuite<>TSecuritySuite.Suite0) then raise ESecurityError.Create('AARQ replay or security suite mismatch');
+          settings.ExpectedInvocationCounter:=p.InvocationCounter+1;
+        end;
         cipher.Security := p.Security;
         tag := data.GetUInt8();
       finally
@@ -770,6 +771,7 @@ begin
     end;
   end;
   Parse(initiateRequest, settings, cipher, data, xml, tag);
+  if settings.IsServer and (settings.DLMSVersion>6) then settings.DLMSVersion:=6;
 end;
 
 class procedure TGXAPDU.ParseUserInformation(
@@ -800,7 +802,12 @@ begin
       raise EArgumentException.Create('Not enough data.');
     xml.AppendComment('Error: Invalid data size.');
   end;
-  ParseInitiate(false, settings, cipher, data, xml);
+  if (xml <> nil) and (xml.OutputType = TTranslatorOutputType.StandardXml) then
+  begin
+    xml.AppendLine(Ord(TTranslatorGeneralTags.UserInformation), '', data.ToHex(False, data.Position, len));
+    data.Position := data.Position + len;
+  end
+  else ParseInitiate(false, settings, cipher, data, xml);
 end;
 
 class function TGXAPDU.ParseApplicationContextName(
@@ -1008,7 +1015,7 @@ var
   msg : string;
 begin
   resultComponent := TAssociationResult.Accepted;
-  Result := TValue.From(TSourceDiagnostic.None);
+  Result := TValue.From<TSourceDiagnostic>(TSourceDiagnostic.None);
   while buff.Position < buff.Size do
   begin
       tag := buff.GetUInt8();
@@ -1020,7 +1027,7 @@ begin
         begin
          if settings.IsServer Then
           begin
-            Result := TValue.From(name);
+            Result := TValue.From<TApplicationContextName>(name);
             Exit;
           end;
         case name of
@@ -1100,20 +1107,20 @@ begin
             raise EArgumentException.Create('Invalid tag.');
           if tag = $A1 Then
           begin
-            Result := TValue.From(TSourceDiagnostic(buff.GetUInt8()));
+            Result := TValue.From<TSourceDiagnostic>(TSourceDiagnostic(buff.GetUInt8()));
             if xml <> Nil Then
             begin
               if Result.AsType<TSourceDiagnostic>() <> TSourceDiagnostic.None Then
                 xml.AppendComment(TGXDLMSConverter.ToString(Result.AsType<TSourceDiagnostic>()));
               xml.AppendLine(LONGWORD(TTranslatorGeneralTags.ACSEServiceUser),
-                  '', xml.IntegerToHex(Result.AsType<Integer>(), 2));
+                  '', xml.IntegerToHex(Ord(Result.AsType<TSourceDiagnostic>()), 2));
             end;
           end
           else
           begin
             //ACSEServiceProvicer
             tag := buff.GetUInt8();
-            Result := TValue.From(TAcseServiceProvider(tag));
+            Result := TValue.From<TAcseServiceProvider>(TAcseServiceProvider(tag));
             if xml <> Nil Then
             begin
               if TAcseServiceProvider(tag) <> TAcseServiceProvider.None Then
@@ -1406,8 +1413,8 @@ begin
   try
     // Tag for xDLMS-Initiate response
     data.SetUInt8(Byte(TCommand.InitiateResponse));
-    // NegotiatedQualityOfService (not used)
-    data.SetUInt8($00);
+    if settings.QualityOfService<>0 then begin data.SetUInt8(1); data.SetUInt8(settings.QualityOfService); end
+    else data.SetUInt8(0);
     // DLMS Version Number
     data.SetUInt8(06);
     data.SetUInt8($5F);
@@ -1459,7 +1466,7 @@ begin
     data.SetUInt8($A3);
     data.SetUInt8(5); //len
     //Tag
-    if diagnostic.IsType<TSourceDiagnostic> then
+    if (diagnostic.IsType<TSourceDiagnostic>()) then
       data.SetUInt8($A1)
     else
       data.SetUInt8($A2);
@@ -1467,7 +1474,7 @@ begin
     data.SetUInt8(2); //Tag
     // Choice for result (INTEGER, universal)
     data.SetUInt8(1); //Len
-    data.SetUInt8(Byte(diagnostic.AsType<TSourceDiagnostic>)); //diagnostic
+    data.SetUInt8(Byte(diagnostic.AsType<TSourceDiagnostic>())); //diagnostic
 
     //SystemTitle
     if (cipher <> Nil) and

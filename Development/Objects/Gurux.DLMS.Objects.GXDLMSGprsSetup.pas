@@ -1,42 +1,38 @@
-//
-// --------------------------------------------------------------------------
-//  Gurux Ltd
-//
-//
-//
-// Filename:        $HeadURL$
-//
-// Version:         $Revision$,
-//                  $Date$
-//                  $Author$
-//
-// Copyright (c) Gurux Ltd
-//
-//---------------------------------------------------------------------------
-//
-//  DESCRIPTION
-//
-// This file is a part of Gurux Device Framework.
-//
-// Gurux Device Framework is Open Source software; you can redistribute it
-// and/or modify it under the terms of the GNU General Public License
-// as published by the Free Software Foundation; version 2 of the License.
-// Gurux Device Framework is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-// See the GNU General Public License for more details.
-//
-// This code is licensed under the GNU General Public License v2.
-// Full text may be retrieved at http://www.gnu.org/licenses/gpl-2.0.txt
-//---------------------------------------------------------------------------
+{ --------------------------------------------------------------------------
+  Gurux Ltd
+
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
 
 unit Gurux.DLMS.Objects.GXDLMSGprsSetup;
 
 interface
 
-uses GXCommon, SysUtils, Rtti, System.Generics.Collections,
+uses GXCommon, SysUtils, Rtti, Generics.Collections,
 Gurux.DLMS.ObjectType, Gurux.DLMS.DataType, Gurux.DLMS.GXDLMSObject,
-GXByteBuffer;
+GXByteBuffer,
+  Gurux.DLMS.Compatibility;
 
 type
 
@@ -61,7 +57,7 @@ TGXDLMSGprsSetup = class(TGXDLMSObject)
   destructor Destroy;override;
   constructor Create; overload;
   constructor Create(ln: string); overload;
-  constructor Create(ln: string; sn: System.UInt16); overload;
+  constructor Create(ln: string; sn: UInt16); overload;
 
   property APN: string read FAPN write FAPN;
 
@@ -94,7 +90,7 @@ begin
   Create(ln, 0);
 end;
 
-constructor TGXDLMSGprsSetup.Create(ln: string; sn: System.UInt16);
+constructor TGXDLMSGprsSetup.Create(ln: string; sn: UInt16);
 begin
   inherited Create(TObjectType.otGprsSetup, ln, 0);
   FDefaultQualityOfService := TGXDLMSQosElement.Create();
@@ -111,8 +107,8 @@ end;
 function TGXDLMSGprsSetup.GetValues() : TArray<TValue>;
 begin
   Result := TArray<TValue>.Create(FLogicalName, FAPN, FPINCode,
-                TValue.From(TArray<TValue>.Create(TValue.From(FDefaultQualityOfService),
-                TValue.From(FRequestedQualityOfService))));
+                TValue.From<TGXValueArray>(TArray<TValue>.Create(TValue.From<TGXDLMSQosElement>(FDefaultQualityOfService),
+                TValue.From<TGXDLMSQosElement>(FRequestedQualityOfService))));
 end;
 
 function TGXDLMSGprsSetup.GetAttributeIndexToRead(All: Boolean): TArray<Integer>;
@@ -177,11 +173,11 @@ var
 begin
   if e.Index = 1 then
   begin
-    Result := TValue.From(TGXDLMSObject.GetLogicalName(FLogicalName));
+    Result := TValue.From<TBytes>(TGXDLMSObject.GetLogicalName(FLogicalName));
   end
   else if e.Index = 2 then
   begin
-    Result := TValue.From(TEncoding.ASCII.GetBytes(FAPN));
+    Result := TValue.From<TBytes>(TEncoding.ASCII.GetBytes(FAPN));
   end
   else if e.Index = 3 then
   begin
@@ -191,11 +187,11 @@ begin
   begin
     data := TGXByteBuffer.Create;
     try
-      data.Add(Integer(TDataType.dtStructure));
+      data.SetUInt8(Integer(TDataType.dtStructure));
       //Add count
-      data.Add(2);
-      data.Add(Integer(TDataType.dtStructure));
-      data.Add(5);
+      data.SetUInt8(2);
+      data.SetUInt8(Integer(TDataType.dtStructure));
+      data.SetUInt8(5);
       if FDefaultQualityOfService <> Nil Then
       begin
         TGXCommon.SetData(data, TDataType.dtUInt8, DefaultQualityOfService.Precedence);
@@ -212,8 +208,8 @@ begin
         TGXCommon.SetData(data, TDataType.dtUInt8, 0);
         TGXCommon.SetData(data, TDataType.dtUInt8, 0);
       end;
-      data.Add(Integer(TDataType.dtStructure));
-      data.Add(5);
+      data.SetUInt8(Integer(TDataType.dtStructure));
+      data.SetUInt8(5);
       if FRequestedQualityOfService <> Nil Then
       begin
         TGXCommon.SetData(data, TDataType.dtUInt8, RequestedQualityOfService.Precedence);
@@ -230,7 +226,7 @@ begin
         TGXCommon.SetData(data, TDataType.dtUInt8, 0);
         TGXCommon.SetData(data, TDataType.dtUInt8, 0);
       end;
-      Result := TValue.From(data.ToArray());
+      Result := TValue.From<TBytes>(data.ToArray());
     finally
       data.Free;
     end;
@@ -247,10 +243,10 @@ begin
   end
   else if e.Index = 2 Then
   begin
-    if e.Value.IsType<string> Then
+    if (e.Value.IsType<string>()) Then
       FAPN := e.Value.ToString()
     else
-      FAPN := TEncoding.ASCII.GetString(e.Value.AsType<TBytes>);
+      FAPN := TEncoding.ASCII.GetString(e.Value.AsType<TBytes>());
   end
   else if e.Index = 3 Then
   begin
@@ -270,16 +266,16 @@ begin
     FRequestedQualityOfService.MeanThroughput := 0;
     if Not e.Value.IsEmpty Then
     begin
-      DefaultQualityOfService.Precedence := e.Value.GetArrayElement(0).AsType<TValue>.GetArrayElement(0).AsType<TValue>.AsInteger;
-      DefaultQualityOfService.Delay := e.Value.GetArrayElement(0).AsType<TValue>.GetArrayElement(1).AsType<TValue>.AsInteger;
-      DefaultQualityOfService.Reliability := e.Value.GetArrayElement(0).AsType<TValue>.GetArrayElement(2).AsType<TValue>.AsInteger;
-      DefaultQualityOfService.PeakThroughput := e.Value.GetArrayElement(0).AsType<TValue>.GetArrayElement(3).AsType<TValue>.AsInteger;
-      DefaultQualityOfService.MeanThroughput := e.Value.GetArrayElement(0).AsType<TValue>.GetArrayElement(4).AsType<TValue>.AsInteger;
-      RequestedQualityOfService.Precedence := e.Value.GetArrayElement(1).AsType<TValue>.GetArrayElement(0).AsType<TValue>.AsInteger;
-      RequestedQualityOfService.Delay := e.Value.GetArrayElement(1).AsType<TValue>.GetArrayElement(1).AsType<TValue>.AsInteger;
-      RequestedQualityOfService.Reliability := e.Value.GetArrayElement(1).AsType<TValue>.GetArrayElement(2).AsType<TValue>.AsInteger;
-      RequestedQualityOfService.PeakThroughput := e.Value.GetArrayElement(1).AsType<TValue>.GetArrayElement(3).AsType<TValue>.AsInteger;
-      RequestedQualityOfService.MeanThroughput := e.Value.GetArrayElement(1).AsType<TValue>.GetArrayElement(4).AsType<TValue>.AsInteger;
+      DefaultQualityOfService.Precedence := e.Value.GetArrayElement(0).AsType<TValue>().GetArrayElement(0).AsType<TValue>().AsInteger;
+      DefaultQualityOfService.Delay := e.Value.GetArrayElement(0).AsType<TValue>().GetArrayElement(1).AsType<TValue>().AsInteger;
+      DefaultQualityOfService.Reliability := e.Value.GetArrayElement(0).AsType<TValue>().GetArrayElement(2).AsType<TValue>().AsInteger;
+      DefaultQualityOfService.PeakThroughput := e.Value.GetArrayElement(0).AsType<TValue>().GetArrayElement(3).AsType<TValue>().AsInteger;
+      DefaultQualityOfService.MeanThroughput := e.Value.GetArrayElement(0).AsType<TValue>().GetArrayElement(4).AsType<TValue>().AsInteger;
+      RequestedQualityOfService.Precedence := e.Value.GetArrayElement(1).AsType<TValue>().GetArrayElement(0).AsType<TValue>().AsInteger;
+      RequestedQualityOfService.Delay := e.Value.GetArrayElement(1).AsType<TValue>().GetArrayElement(1).AsType<TValue>().AsInteger;
+      RequestedQualityOfService.Reliability := e.Value.GetArrayElement(1).AsType<TValue>().GetArrayElement(2).AsType<TValue>().AsInteger;
+      RequestedQualityOfService.PeakThroughput := e.Value.GetArrayElement(1).AsType<TValue>().GetArrayElement(3).AsType<TValue>().AsInteger;
+      RequestedQualityOfService.MeanThroughput := e.Value.GetArrayElement(1).AsType<TValue>().GetArrayElement(4).AsType<TValue>().AsInteger;
     end;
   end
   else

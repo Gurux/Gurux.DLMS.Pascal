@@ -1,42 +1,38 @@
-//
-// --------------------------------------------------------------------------
-//  Gurux Ltd
-//
-//
-//
-// Filename:        $HeadURL$
-//
-// Version:         $Revision$,
-//                  $Date$
-//                  $Author$
-//
-// Copyright (c) Gurux Ltd
-//
-//---------------------------------------------------------------------------
-//
-//  DESCRIPTION
-//
-// This file is a part of Gurux Device Framework.
-//
-// Gurux Device Framework is Open Source software; you can redistribute it
-// and/or modify it under the terms of the GNU General Public License
-// as published by the Free Software Foundation; version 2 of the License.
-// Gurux Device Framework is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-// See the GNU General Public License for more details.
-//
-// This code is licensed under the GNU General Public License v2.
-// Full text may be retrieved at http://www.gnu.org/licenses/gpl-2.0.txt
-//---------------------------------------------------------------------------
+{ --------------------------------------------------------------------------
+  Gurux Ltd
+
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
 
 unit Gurux.DLMS.Objects.GXDLMSParameterMonitor;
 
 interface
 
-uses GXCommon, SysUtils, Rtti, System.Generics.Collections,
+uses GXCommon, SysUtils, Rtti, Generics.Collections,
 Gurux.DLMS.ObjectType, Gurux.DLMS.DataType, Gurux.DLMS.GXDLMSObject,
-Gurux.DLMS.GXDateTime, Gurux.DLMS.GXDLMSTarget, GXByteBuffer;
+Gurux.DLMS.GXDateTime, Gurux.DLMS.GXDLMSTarget, GXByteBuffer,
+  Gurux.DLMS.Compatibility;
 
 type
 TGXDLMSParameterMonitor = class(TGXDLMSObject)
@@ -51,7 +47,7 @@ TGXDLMSParameterMonitor = class(TGXDLMSObject)
 
   constructor Create; overload;
   constructor Create(ln: string); overload;
-  constructor Create(ln: string; sn: System.UInt16); overload;
+  constructor Create(ln: string; sn: UInt16); overload;
   destructor Destroy; override;
 
   //Changed parameter.
@@ -88,7 +84,7 @@ begin
   Create(ln, 0);
 end;
 
-constructor TGXDLMSParameterMonitor.Create(ln: string; sn: System.UInt16);
+constructor TGXDLMSParameterMonitor.Create(ln: string; sn: UInt16);
 begin
   inherited Create(TObjectType.otParameterMonitor, ln, sn);
   FChangedParameter := TGXDLMSTarget.Create;
@@ -162,28 +158,28 @@ var
   emptyLn : array[0..5] of byte;
 begin
   case e.Index Of
-    1: Result := TValue.From(TGXDLMSObject.GetLogicalName(FLogicalName));
+    1: Result := TValue.From<TBytes>(TGXDLMSObject.GetLogicalName(FLogicalName));
     2:
     begin
       data := TGXByteBuffer.Create();
       try
         data.SetUInt8(Integer(TDataType.dtStructure));
         data.SetUInt8(4);
-        if FChangedParameter = Nil Then
+        if (FChangedParameter = Nil) or (FChangedParameter.Target = Nil) Then
         begin
           TGXCommon.SetData(data, TDataType.dtUInt16, 0);
-          TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From(emptyLn));
+          TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From<TBytes>(TBytes.Create(0, 0, 0, 0, 0, 0)));
           TGXCommon.SetData(data, TDataType.dtInt8, 1);
           TGXCommon.SetData(data, TDataType.dtNone, Nil);
         end
         else
         begin
           TGXCommon.SetData(data, TDataType.dtUInt16, Integer(ChangedParameter.Target.ObjectType));
-          TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From(TGXCommon.LogicalNameToBytes(ChangedParameter.Target.LogicalName)));
+          TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From<TBytes>(TGXCommon.GetLogicalName(ChangedParameter.Target.LogicalName)));
           TGXCommon.SetData(data, TDataType.dtInt8, ChangedParameter.AttributeIndex);
           TGXCommon.SetData(data, TGXCommon.GetDLMSDataType(ChangedParameter.Value), ChangedParameter.Value);
         end;
-        Result := TValue.From(data.ToArray());
+        Result := TValue.From<TBytes>(data.ToArray());
       finally
         freeAndNil(data);
       end;
@@ -204,11 +200,11 @@ begin
             data.SetUInt8(Integer(TDataType.dtStructure));
             data.SetUInt8(3);
             TGXCommon.SetData(data, TDataType.dtUInt16, Integer(it.Target.ObjectType));
-            TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From(TGXCommon.LogicalNameToBytes(it.Target.LogicalName)));
+            TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From<TBytes>(TGXCommon.GetLogicalName(it.Target.LogicalName)));
             TGXCommon.SetData(data, TDataType.dtInt8, it.AttributeIndex);
           end;
         end;
-        Result := TValue.From(data.ToArray());
+        Result := TValue.From<TBytes>(data.ToArray());
       finally
         freeAndNil(data);
       end;
@@ -231,7 +227,7 @@ case e.Index of
   2:
   begin
     FChangedParameter.Clear;
-    arr := e.Value.AsType<TArray<TValue>>;
+    arr := e.Value.AsType<TGXValueArray>();
     if e.Value.GetArrayLength <> 4 Then
       raise Exception.Create('Invalid structure format.');
 
@@ -253,21 +249,21 @@ case e.Index of
       FCaptureTime := TGXDateTime.Create(TGXDateTime.MinDateTime)
       else
       begin
-        if e.Value.IsType<TBytes> Then
-          e.Value := TGXCommon.ChangeType(e.Value.AsType<TBytes>, TDataType.dtDateTime);
-        FCaptureTime := e.Value.AsType<TGXDateTime>;
+        if (e.Value.IsType<TBytes>()) Then
+          e.Value := TGXCommon.ChangeType(e.Value.AsType<TBytes>(), TDataType.dtDateTime);
+        FCaptureTime := e.Value.AsType<TGXDateTime>();
       end;
   end;
   4:
   begin
     FParameters.Clear();
     if Not e.Value.IsEmpty Then
-      for tmp in e.Value.AsType<TArray<TValue>> do
+      for tmp in e.Value.AsType<TGXValueArray>() do
       begin
           if tmp.GetArrayLength <> 3 Then
             raise Exception.Create('Invalid structure format.');
 
-          arr := tmp.AsType<TArray<TValue>>;
+          arr := tmp.AsType<TGXValueArray>();
 
           t := TGXDLMSTarget.Create();
           try

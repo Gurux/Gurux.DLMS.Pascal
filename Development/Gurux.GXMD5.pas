@@ -1,45 +1,47 @@
-//
-// --------------------------------------------------------------------------
-//  Gurux Ltd
-//
-//
-//
-// Filename:        $HeadURL$
-//
-// Version:         $Revision$,
-//                  $Date$
-//                  $Author$
-//
-// Copyright (c) Gurux Ltd
-//
-//---------------------------------------------------------------------------
-//
-//  DESCRIPTION
-//
-// This file is a part of Gurux Device Framework.
-//
-// Gurux Device Framework is Open Source software; you can redistribute it
-// and/or modify it under the terms of the GNU General Public License
-// as published by the Free Software Foundation; version 2 of the License.
-// Gurux Device Framework is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-// See the GNU General Public License for more details.
-//
-// This code is licensed under the GNU General Public License v2.
-// Full text may be retrieved at http://www.gnu.org/licenses/gpl-2.0.txt
-//---------------------------------------------------------------------------
+{ --------------------------------------------------------------------------
+  Gurux Ltd
+
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
 
 unit Gurux.GXMD5;
 
 interface
-uses IdHashMessageDigest, IdGlobal,
+uses
+{$IFDEF FPC}
+  MD5,
+{$ELSE}
+  IdHashMessageDigest, IdGlobal,
+{$ENDIF}
   //Old Windows versions need this.
   GXByteBuffer, SysUtils, Math;
 
 type
+/// Legacy digest API. Stateless; input octets remain caller owned and unchanged.
 TGXMD5 = class
   public
+   /// Returns a new 16-octet MD5 digest. Performs no transport I/O.
    class function Encrypt(data: TBytes): TBytes;
 
 end;
@@ -47,8 +49,21 @@ implementation
 
 class function TGXMD5.Encrypt(data: TBytes): TBytes;
 var
+{$IFDEF FPC}
+  Context: TMD5Context;
+  Digest: TMD5Digest;
+{$ELSE}
   idmd5 : TIdHashMessageDigest5;
+{$ENDIF}
 begin
+{$IFDEF FPC}
+  MD5Init(Context);
+  if Length(data) <> 0 then
+    MD5Update(Context, data[0], Length(data));
+  MD5Final(Context, Digest);
+  SetLength(Result, SizeOf(Digest));
+  Move(Digest[0], Result[0], SizeOf(Digest));
+{$ELSE}
   if TOSVersion.Major >= 10 then
   begin
     //Windows 10 can use API.
@@ -59,5 +74,6 @@ begin
      idmd5.Free;
    end;
   end;
+{$ENDIF}
 end;
 end.

@@ -1,41 +1,36 @@
-//
-// --------------------------------------------------------------------------
-//  Gurux Ltd
-//
-//
-//
-// Filename:        $HeadURL$
-//
-// Version:         $Revision$,
-//                  $Date$
-//                  $Author$
-//
-// Copyright (c) Gurux Ltd
-//
-//---------------------------------------------------------------------------
-//
-//  DESCRIPTION
-//
-// This file is a part of Gurux Device Framework.
-//
-// Gurux Device Framework is Open Source software; you can redistribute it
-// and/or modify it under the terms of the GNU General Public License
-// as published by the Free Software Foundation; version 2 of the License.
-// Gurux Device Framework is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-// See the GNU General Public License for more details.
-//
-// This code is licensed under the GNU General Public License v2.
-// Full text may be retrieved at http://www.gnu.org/licenses/gpl-2.0.txt
-//---------------------------------------------------------------------------
+{ --------------------------------------------------------------------------
+  Gurux Ltd
+
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
 
 unit Gurux.DLMS.Objects.GXDLMSSchedule;
 
 interface
 
 uses GXCommon,
-System.Generics.Collections,
+Generics.Collections,
 SysUtils,
 Rtti,
 Gurux.DLMS.ObjectType,
@@ -46,7 +41,8 @@ Gurux.DLMS.Objects.Enums.Weekdays,
 Gurux.DLMS.GXBitString,
 Gurux.DLMS.GXTime,
 Gurux.DLMS.GXDate,
-Gurux.DLMS.Objects.GXScheduleEntry;
+Gurux.DLMS.Objects.GXScheduleEntry,
+  Gurux.DLMS.Compatibility;
 
 type
 TGXDLMSSchedule = class(TGXDLMSObject)
@@ -56,7 +52,7 @@ TGXDLMSSchedule = class(TGXDLMSObject)
 
   constructor Create; overload;
   constructor Create(ln: string); overload;
-  constructor Create(ln: string; sn: System.UInt16); overload;
+  constructor Create(ln: string; sn: UInt16); overload;
 
   property Entries: TObjectList<TGXScheduleEntry> read FEntries write FEntries;
 
@@ -83,7 +79,7 @@ begin
   Create(ln, 0);
 end;
 
-constructor TGXDLMSSchedule.Create(ln: string; sn: System.UInt16);
+constructor TGXDLMSSchedule.Create(ln: string; sn: UInt16);
 begin
   inherited Create(TObjectType.otSchedule, ln, sn);
   FEntries := TObjectList<TGXScheduleEntry>.Create();
@@ -170,7 +166,7 @@ var
   it: TGXScheduleEntry;
 begin
   if (e.Index = 1) then
-    Result := TValue.From(TGXDLMSObject.GetLogicalName(FLogicalName))
+    Result := TValue.From<TBytes>(TGXDLMSObject.GetLogicalName(FLogicalName))
   else if (e.Index = 2) then
   begin
     data := TGXByteBuffer.Create();
@@ -179,7 +175,7 @@ begin
       TGXCommon.SetObjectCount(FEntries.Count, data);
       for it in FEntries do
         AddEntry(it, data);
-      Result := TValue.From(data.ToArray());
+      Result := TValue.From<TBytes>(data.ToArray());
     finally
       data.Free;
     end;
@@ -195,12 +191,12 @@ begin
   Result.Enable := it[1].AsBoolean;
   Result.LogicalName := TGXCommon.ToLogicalName(it[2]);
   Result.ScriptSelector := it[3].AsInteger;
-  Result.SwitchTime := TGXCommon.ChangeType(it[4].AsType<TValue>.AsType<TBytes>, TDataType.dtTime).AsType<TGXTime>;
+  Result.SwitchTime := TGXCommon.ChangeType(it[4].AsType<TValue>().AsType<TBytes>(), TDataType.dtTime).AsType<TGXTime>();
   Result.ValidityWindow := it[5].AsInteger;
-  Result.ExecWeekdays := TWeekdays(it[6].AsType<TGXBitString>.AsInteger());
-  Result.ExecSpecDays := it[7].AsType<TGXBitString>.ToString();
-  Result.BeginDate := TGXCommon.ChangeType(it[8].AsType<TValue>.AsType<TBytes>, TDataType.dtDate).AsType<TGXDate>();
-  Result.EndDate := TGXCommon.ChangeType(it[9].AsType<TValue>.AsType<TBytes>, TDataType.dtDate).AsType<TGXDate>();
+  Result.ExecWeekdays := TWeekdays(it[6].AsType<TGXBitString>().AsInteger());
+  Result.ExecSpecDays := it[7].AsType<TGXBitString>().ToString();
+  Result.BeginDate := TGXCommon.ChangeType(it[8].AsType<TValue>().AsType<TBytes>(), TDataType.dtDate).AsType<TGXDate>();
+  Result.EndDate := TGXCommon.ChangeType(it[9].AsType<TValue>().AsType<TBytes>(), TDataType.dtDate).AsType<TGXDate>();
 end;
 
 procedure TGXDLMSSchedule.SetValue(e: TValueEventArgs);
@@ -212,8 +208,8 @@ begin
   else if (e.Index = 2) then
   begin
     FEntries.Clear();
-    for it in e.Value.AsType<TArray<TValue>> do
-      FEntries.Add(CreateEntry(it.AsType<TArray<TValue>>()));
+    for it in e.Value.AsType<TGXValueArray>() do
+      FEntries.Add(CreateEntry(it.AsType<TGXValueArray>()));
   end
   else
     raise Exception.Create('SetValue failed. Invalid attribute index.');

@@ -1,3 +1,30 @@
+{ --------------------------------------------------------------------------
+  Gurux Ltd
+
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
+
 unit Gurux.GXSha256;
 
 interface
@@ -39,6 +66,8 @@ TGXSha256 = class
   class procedure Update(h: PCardinal; block: PByte; data: TGXByteBuffer; len: PInteger; totalLen: PInteger);
   class procedure Final(h: PCardinal; block : PByte; digest: PByte; len: Integer; totalLen: Integer);
 public
+  /// Returns a new 32-octet digest; does not take ownership of the input buffer.
+  /// Calls are independent when the supplied buffers are independent.
   class function Encrypt(data: TGXByteBuffer): TBytes;
 end;
 
@@ -113,7 +142,7 @@ var
 begin
   for i := 0 to block_nb - 1 do
   begin
-    sub_block := PByte(Integer(block) + (i shl 6));
+    sub_block := PByte(NativeUInt(block) + (i shl 6));
     for j := 0 to 16 do
     begin
       PACK32(@sub_block[j shl 2], @w[j]);
@@ -123,7 +152,7 @@ begin
       w[j] := F4(w[j - 2]) + w[j - 7] + F3(w[j - 15]) + w[j - 16];
 
     for j := 0 to 7 do
-      wv[j] := PCardinal(Integer(h) + (j * SizeOf(Cardinal)))^;
+      wv[j] := PCardinal(NativeUInt(h) + (j * SizeOf(Cardinal)))^;
 
     for j := 0 to 63 do
     begin
@@ -193,7 +222,7 @@ begin
   UNPACK32(len_b, @block[pm_len - 4]);
   Transform(h, block, block_nb);
   for i := 0 to 7 do
-    UNPACK32(PCardinal(Integer(h) + (i * SizeOf(Cardinal)))^, @digest[i shl 2]);
+    UNPACK32(PCardinal(NativeUInt(h) + (i * SizeOf(Cardinal)))^, @digest[i shl 2]);
 end;
 
 class function TGXSha256.Encrypt(data: TGXByteBuffer): TBytes;

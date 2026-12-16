@@ -1,34 +1,29 @@
-//
-// --------------------------------------------------------------------------
-//  Gurux Ltd
-//
-//
-//
-// Filename:        $HeadURL$
-//
-// Version:         $Revision$,
-//                  $Date$
-//                  $Author$
-//
-// Copyright (c) Gurux Ltd
-//
-//---------------------------------------------------------------------------
-//
-//  DESCRIPTION
-//
-// This file is a part of Gurux Device Framework.
-//
-// Gurux Device Framework is Open Source software; you can redistribute it
-// and/or modify it under the terms of the GNU General Public License
-// as published by the Free Software Foundation; version 2 of the License.
-// Gurux Device Framework is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-// See the GNU General Public License for more details.
-//
-// This code is licensed under the GNU General Public License v2.
-// Full text may be retrieved at http://www.gnu.org/licenses/gpl-2.0.txt
-//---------------------------------------------------------------------------
+{ --------------------------------------------------------------------------
+  Gurux Ltd
+
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
 
 unit Gurux.DLMS.Objects.GXDLMSTokenGateway;
 
@@ -37,7 +32,7 @@ interface
 uses GXCommon,
   SysUtils,
   Rtti,
-  System.Generics.Collections,
+  Generics.Collections,
   Gurux.DLMS.ObjectType,
   Gurux.DLMS.DataType,
   Gurux.DLMS.GXDLMSObject,
@@ -45,7 +40,8 @@ uses GXCommon,
   Gurux.DLMS.GXBitString,
   Gurux.DLMS.TokenDelivery,
   Gurux.DLMS.TokenStatusCode,
-  GXByteBuffer;
+  GXByteBuffer,
+  Gurux.DLMS.Compatibility;
 
 type
 TGXDLMSTokenGateway = class(TGXDLMSObject)
@@ -95,7 +91,7 @@ private
   public
     constructor Create; overload;
     constructor Create(ln: string); overload;
-    constructor Create(ln: string; sn: System.UInt16); overload;
+    constructor Create(ln: string; sn: UInt16); overload;
     destructor Destroy; override;
 
   {
@@ -153,6 +149,11 @@ end;
 
 implementation
 
+type
+  // Named specialization for checked TValue boxing.
+  TGXTokenGatewayBoxed1 = TArray<string>;
+
+
 constructor TGXDLMSTokenGateway.Create;
 begin
   Create('0.0.19.40.0.255', 0);
@@ -163,7 +164,7 @@ begin
   Create(ln, 0);
 end;
 
-constructor TGXDLMSTokenGateway.Create(ln: string; sn: System.UInt16);
+constructor TGXDLMSTokenGateway.Create(ln: string; sn: UInt16);
 begin
   inherited Create(TObjectType.otTokenGateway, ln, sn);
 end;
@@ -178,8 +179,8 @@ end;
 
 function TGXDLMSTokenGateway.GetValues() : TArray<TValue>;
 begin
-  Result := TArray<TValue>.Create(FLogicalName, TValue.From(FToken), FTime, TValue.From(FDescriptions),
-  TValue.From(FDeliveryMethod), TValue.From(TArray<TValue>.Create(Integer(FStatusCode), TValue.From(FDataValue))));
+  Result := TArray<TValue>.Create(FLogicalName, TValue.From<TBytes>(FToken), FTime, TValue.From<TGXTokenGatewayBoxed1>(FDescriptions),
+  TValue.From<TTokenDelivery>(FDeliveryMethod), TValue.From<TGXValueArray>(TArray<TValue>.Create(Integer(FStatusCode), TValue.From<string>(FDataValue))));
 end;
 
 function TGXDLMSTokenGateway.GetAttributeIndexToRead(All: Boolean): TArray<Integer>;
@@ -242,8 +243,8 @@ var
   it: string;
 begin
   case e.Index Of
-      1: Result := TValue.From(TGXDLMSObject.GetLogicalName(FLogicalName));
-      2: Result := TValue.From(FToken);
+      1: Result := TValue.From<TBytes>(TGXDLMSObject.GetLogicalName(FLogicalName));
+      2: Result := TValue.From<TBytes>(FToken);
       3: Result := FTime;
       4:
       begin
@@ -257,7 +258,7 @@ begin
               bb.SetUInt8(it.Length);
               bb.SetArray(TGXCommon.GetBytes(it));
           end;
-          Result := TValue.From(bb.ToArray());
+          Result := TValue.From<TBytes>(bb.ToArray());
         finally
           FreeAndNil(bb);
         end;
@@ -271,7 +272,7 @@ begin
           bb.SetUInt8(2);
           TGXCommon.SetData(bb, TDataType.dtEnum, Integer(FStatusCode));
           TGXCommon.SetData(bb, TDataType.dtBitString, DataValue);
-          Result := TValue.From(bb.ToArray());
+          Result := TValue.From<TBytes>(bb.ToArray());
         finally
           FreeAndNil(bb);
         end;
@@ -288,7 +289,7 @@ var
 begin
   case e.Index Of
     1: FLogicalName := TGXCommon.ToLogicalName(e.Value);
-    2: Token := e.Value.AsType<TBytes>;
+    2: Token := e.Value.AsType<TBytes>();
     3:
     begin
       FreeAndNil(FTime);
@@ -296,9 +297,9 @@ begin
         FTime := TGXDateTime.Create(TGXDateTime.MinDateTime)
       else
         begin
-          if e.Value.IsType<TBytes> Then
-            e.Value := TGXCommon.ChangeType(e.Value.AsType<TBytes>, TDataType.dtDateTime);
-          FTime := e.Value.AsType<TGXDateTime>;
+          if (e.Value.IsType<TBytes>()) Then
+            e.Value := TGXCommon.ChangeType(e.Value.AsType<TBytes>(), TDataType.dtDateTime);
+          FTime := e.Value.AsType<TGXDateTime>();
         end;
     end;
     4:
@@ -308,8 +309,8 @@ begin
         begin
           list := TList<string>.Create;
           try
-            for it in e.Value.AsType<TArray<TValue>> do
-              list.Add(TEncoding.ASCII.GetString(it.AsType<TBytes>));
+            for it in e.Value.AsType<TGXValueArray>() do
+              list.Add(TEncoding.ASCII.GetString(it.AsType<TBytes>()));
 
             FDescriptions := list.ToArray();
           finally
@@ -320,8 +321,8 @@ begin
     5: FDeliveryMethod := TTokenDelivery(e.Value.AsInteger);
     6:
     begin
-      FStatusCode := TTokenStatusCode(e.Value.GetArrayElement(0).AsType<TValue>.AsInteger);
-      FDataValue := e.Value.GetArrayElement(1).AsType<TValue>.AsType<TGXBitString>.ToString();
+      FStatusCode := TTokenStatusCode(e.Value.GetArrayElement(0).AsType<TValue>().AsInteger);
+      FDataValue := e.Value.GetArrayElement(1).AsType<TValue>().AsType<TGXBitString>().ToString();
     end;
     else
       raise Exception.Create('SetValue failed. Invalid attribute index.');

@@ -1,42 +1,38 @@
-//
-// --------------------------------------------------------------------------
-//  Gurux Ltd
-//
-//
-//
-// Filename:        $HeadURL$
-//
-// Version:         $Revision$,
-//                  $Date$
-//                  $Author$
-//
-// Copyright (c) Gurux Ltd
-//
-//---------------------------------------------------------------------------
-//
-//  DESCRIPTION
-//
-// This file is a part of Gurux Device Framework.
-//
-// Gurux Device Framework is Open Source software; you can redistribute it
-// and/or modify it under the terms of the GNU General Public License
-// as published by the Free Software Foundation; version 2 of the License.
-// Gurux Device Framework is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-// See the GNU General Public License for more details.
-//
-// This code is licensed under the GNU General Public License v2.
-// Full text may be retrieved at http://www.gnu.org/licenses/gpl-2.0.txt
-//---------------------------------------------------------------------------
+{ --------------------------------------------------------------------------
+  Gurux Ltd
+
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
 
 unit Gurux.DLMS.Objects.GXDLMSPppSetup;
 
 interface
 
-uses GXCommon, SysUtils, Rtti, System.Generics.Collections,
+uses GXCommon, SysUtils, Rtti, Generics.Collections,
 Gurux.DLMS.ObjectType, Gurux.DLMS.DataType, Gurux.DLMS.GXDLMSObject, GXByteBuffer,
-Gurux.DLMS.GXDLMSConverter;
+Gurux.DLMS.GXDLMSConverter,
+  Gurux.DLMS.Compatibility;
 
 type
 
@@ -104,7 +100,7 @@ TGXDLMSPppSetup = class(TGXDLMSObject)
   destructor Destroy;override;
   constructor Create; overload;
   constructor Create(ln: string); overload;
-  constructor Create(ln: string; sn: System.UInt16); overload;
+  constructor Create(ln: string; sn: UInt16); overload;
 
   property PHYReference: string read FPHYReference write FPHYReference;
 
@@ -130,6 +126,13 @@ TGXDLMSPppSetup = class(TGXDLMSObject)
 end;
 
 implementation
+
+type
+  // Named specialization for checked TValue boxing.
+  TGXPppSetupBoxed1 = TObjectList<TGXDLMSPppSetupLcpOption>;
+  // Named specialization for checked TValue boxing.
+  TGXPppSetupBoxed2 = TObjectList<TGXDLMSPppSetupIPCPOption>;
+
 
 function TGXDLMSPppSetupLcpOption.ToString: string;
 begin
@@ -174,7 +177,7 @@ begin
   FIPCPOptions := TObjectList<TGXDLMSPppSetupIPCPOption>.Create;
 end;
 
-constructor TGXDLMSPppSetup.Create(ln: string; sn: System.UInt16);
+constructor TGXDLMSPppSetup.Create(ln: string; sn: UInt16);
 begin
   inherited Create(TObjectType.otPppSetup, ln, 0);
   FLCPOptions := TObjectList<TGXDLMSPppSetupLcpOption>.Create;
@@ -199,8 +202,8 @@ begin
   if FPassword <> Nil then
     str := str + ' ' + TEncoding.ASCII.GetString(FPassword);
 
-  Result := TArray<TValue>.Create(FLogicalName, FPHYReference, TValue.From(FLCPOptions),
-      TValue.From(FIPCPOptions), str);
+  Result := TArray<TValue>.Create(FLogicalName, FPHYReference, TValue.From<TGXPppSetupBoxed1>(FLCPOptions),
+      TValue.From<TGXPppSetupBoxed2>(FIPCPOptions), str);
 end;
 
 function TGXDLMSPppSetup.GetAttributeIndexToRead(All: Boolean): TArray<Integer>;
@@ -274,27 +277,27 @@ var
 begin
   if e.Index = 1 then
   begin
-    Result := TValue.From(TGXDLMSObject.GetLogicalName(FLogicalName));
+    Result := TValue.From<TBytes>(TGXDLMSObject.GetLogicalName(FLogicalName));
   end
   else if e.Index = 2 Then
   begin
-    Result := TValue.From(TGXDLMSObject.GetLogicalName(FPHYReference));
+    Result := TValue.From<TBytes>(TGXDLMSObject.GetLogicalName(FPHYReference));
   end
   else if e.Index = 3 Then
   begin
     data := TGXByteBuffer.Create;
     try
-      data.Add(Integer(TDataType.dtArray));
-      data.Add(FIPCPOptions.Count);
+      data.SetUInt8(Integer(TDataType.dtArray));
+      TGXCommon.SetObjectCount(FIPCPOptions.Count,data);
       for lcp in FLCPOptions do
       begin
-        data.Add(Integer(TDataType.dtStructure));
-        data.Add(3);
+        data.SetUInt8(Integer(TDataType.dtStructure));
+        data.SetUInt8(3);
         TGXCommon.SetData(data, TDataType.dtUInt8, Integer(lcp.&Type));
         TGXCommon.SetData(data, TDataType.dtUInt8, lcp.Length);
         TGXCommon.SetData(data, TGXDLMSConverter.GetDLMSDataType(lcp.Data), lcp.Data);
       end;
-      Result := TValue.From(data.ToArray());
+      Result := TValue.From<TBytes>(data.ToArray());
     finally
       data.Free;
     end;
@@ -303,17 +306,17 @@ begin
   begin
     data := TGXByteBuffer.Create;
     try
-      data.Add(Integer(TDataType.dtArray));
-      data.Add(FIPCPOptions.Count);
+      data.SetUInt8(Integer(TDataType.dtArray));
+      TGXCommon.SetObjectCount(FIPCPOptions.Count,data);
       for ipc in FIPCPOptions do
       begin
-        data.Add(Integer(TDataType.dtStructure));
-        data.Add(3);
+        data.SetUInt8(Integer(TDataType.dtStructure));
+        data.SetUInt8(3);
         TGXCommon.SetData(data, TDataType.dtUInt8, Integer(ipc.&Type));
         TGXCommon.SetData(data, TDataType.dtUInt8, ipc.Length);
         TGXCommon.SetData(data, TGXDLMSConverter.GetDLMSDataType(ipc.Data), ipc.Data);
       end;
-      Result := TValue.From(data.ToArray());
+      Result := TValue.From<TBytes>(data.ToArray());
     finally
       data.Free;
     end;
@@ -322,11 +325,11 @@ begin
   begin
     data := TGXByteBuffer.Create;
     try
-      data.Add(Integer(TDataType.dtStructure));
+      data.SetUInt8(Integer(TDataType.dtStructure));
       data.SetUInt8(2);
-      TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From(FUserName));
-      TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From(FPassword));
-      Result := TValue.From(data.ToArray());
+      TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From<TBytes>(FUserName));
+      TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From<TBytes>(FPassword));
+      Result := TValue.From<TBytes>(data.ToArray());
     finally
       data.Free;
     end;
@@ -352,15 +355,15 @@ begin
   else if e.Index = 3 Then
   begin
     FLCPOptions.Clear;
-    if e.Value.IsType<TArray<TValue>> Then
+    if (e.Value.IsType<TGXValueArray>()) Then
     begin
-      for item in e.Value.AsType<TArray<TValue>> do
+      for item in e.Value.AsType<TGXValueArray>() do
       begin
         lcp := TGXDLMSPppSetupLcpOption.Create();
         try
-          lcp.&Type := TGXDLMSPppSetupLcpOptionType(item.GetArrayElement(0).AsType<TValue>.AsInteger);
-          lcp.Length := item.GetArrayElement(1).AsType<TValue>.AsInteger;
-          lcp.Data := item.GetArrayElement(2).AsType<TValue>;
+          lcp.&Type := TGXDLMSPppSetupLcpOptionType(item.GetArrayElement(0).AsType<TValue>().AsInteger);
+          lcp.Length := item.GetArrayElement(1).AsType<TValue>().AsInteger;
+          lcp.Data := item.GetArrayElement(2).AsType<TValue>();
         except
           lcp.Free;
           raise;
@@ -372,15 +375,15 @@ begin
   else if e.Index = 4 Then
   begin
     FIPCPOptions.Clear;
-    if e.Value.IsType<TArray<TValue>> Then
+    if (e.Value.IsType<TGXValueArray>()) Then
     begin
-      for item in e.Value.AsType<TArray<TValue>> do
+      for item in e.Value.AsType<TGXValueArray>() do
       begin
         ipc := TGXDLMSPppSetupIPCPOption.Create();
         try
-          ipc.&Type := TGXDLMSPppSetupIPCPOptionType(item.GetArrayElement(0).AsType<TValue>.AsInteger);
-          ipc.Length := item.GetArrayElement(1).AsType<TValue>.AsInteger;
-          ipc.Data := item.GetArrayElement(2).AsType<TValue>;
+          ipc.&Type := TGXDLMSPppSetupIPCPOptionType(item.GetArrayElement(0).AsType<TValue>().AsInteger);
+          ipc.Length := item.GetArrayElement(1).AsType<TValue>().AsInteger;
+          ipc.Data := item.GetArrayElement(2).AsType<TValue>();
         except
           ipc.Free;
           raise;
@@ -398,8 +401,8 @@ begin
     end
     else
     begin
-      FUserName := e.Value.GetArrayElement(0).AsType<TValue>.AsType<TBytes>;
-      FPassword := e.Value.GetArrayElement(1).AsType<TValue>.AsType<TBytes>;
+      FUserName := e.Value.GetArrayElement(0).AsType<TValue>().AsType<TBytes>();
+      FPassword := e.Value.GetArrayElement(1).AsType<TValue>().AsType<TBytes>();
     end;
   end
   else

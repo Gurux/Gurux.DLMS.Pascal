@@ -222,3 +222,10 @@ GuruxDLMS.dproj.local
 *.diff
 *.patch
 *.zip
+
+# Free Pascal compiler output (test runners build outside the source tree).
+*.ppu
+*.o
+*.or
+*.rsj
+/Development/Tests

@@ -1,42 +1,38 @@
-//
-// --------------------------------------------------------------------------
-//  Gurux Ltd
-//
-//
-//
-// Filename:        $HeadURL$
-//
-// Version:         $Revision$,
-//                  $Date$
-//                  $Author$
-//
-// Copyright (c) Gurux Ltd
-//
-//---------------------------------------------------------------------------
-//
-//  DESCRIPTION
-//
-// This file is a part of Gurux Device Framework.
-//
-// Gurux Device Framework is Open Source software; you can redistribute it
-// and/or modify it under the terms of the GNU General Public License
-// as published by the Free Software Foundation; version 2 of the License.
-// Gurux Device Framework is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-// See the GNU General Public License for more details.
-//
-// This code is licensed under the GNU General Public License v2.
-// Full text may be retrieved at http://www.gnu.org/licenses/gpl-2.0.txt
-//---------------------------------------------------------------------------
+{ --------------------------------------------------------------------------
+  Gurux Ltd
+
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
 
 unit Gurux.DLMS.Objects.GXDLMSIECLocalPortSetup;
 
 interface
 
-uses GXCommon, SysUtils, Rtti, System.Generics.Collections,
+uses GXCommon, SysUtils, Rtti, Generics.Collections,
 Gurux.DLMS.ObjectType, Gurux.DLMS.DataType, Gurux.DLMS.GXDLMSObject,
-Gurux.DLMS.OpticalProtocolMode, Gurux.DLMS.BaudRate, Gurux.DLMS.LocalPortResponseTime;
+Gurux.DLMS.OpticalProtocolMode, Gurux.DLMS.BaudRate, Gurux.DLMS.LocalPortResponseTime,
+  Gurux.DLMS.Compatibility;
 
 type
 TGXDLMSIECLocalPortSetup = class(TGXDLMSObject)
@@ -47,7 +43,7 @@ TGXDLMSIECLocalPortSetup = class(TGXDLMSObject)
 
   constructor Create; overload;
   constructor Create(ln: string); overload;
-  constructor Create(ln: string; sn: System.UInt16); overload;
+  constructor Create(ln: string; sn: UInt16); overload;
 
   //Start communication mode.
   property DefaultMode: TOpticalProtocolMode read FDefaultMode write FDefaultMode;
@@ -100,7 +96,7 @@ begin
   Create(ln, 0);
 end;
 
-constructor TGXDLMSIECLocalPortSetup.Create(ln: string; sn: System.UInt16);
+constructor TGXDLMSIECLocalPortSetup.Create(ln: string; sn: UInt16);
 begin
   inherited Create(TObjectType.otIecLocalPortSetup, ln, 0);
   FVersion := 1;
@@ -208,7 +204,7 @@ function TGXDLMSIECLocalPortSetup.GetValue(e: TValueEventArgs): TValue;
 begin
   if e.Index = 1 then
   begin
-    Result := TValue.From(TGXDLMSObject.GetLogicalName(FLogicalName));
+    Result := TValue.From<TBytes>(TGXDLMSObject.GetLogicalName(FLogicalName));
   end
   else if e.Index = 2 Then
   begin
@@ -228,19 +224,19 @@ begin
   end
   else if e.Index = 6 Then
   begin
-    Result := TValue.From(TGXCommon.GetBytes(DeviceAddress));
+    Result := TValue.From<TBytes>(TGXCommon.GetBytes(DeviceAddress));
   end
   else if e.Index = 7 Then
   begin
-    Result := TValue.From(TGXCommon.GetBytes(Password1));
+    Result := TValue.From<TBytes>(TGXCommon.GetBytes(Password1));
   end
   else if e.Index = 8 Then
   begin
-    Result := TValue.From(TGXCommon.GetBytes(Password2));
+    Result := TValue.From<TBytes>(TGXCommon.GetBytes(Password2));
   end
   else if e.Index = 9 Then
   begin
-    Result := TValue.From(TGXCommon.GetBytes(Password5));
+    Result := TValue.From<TBytes>(TGXCommon.GetBytes(Password5));
   end
   else
     raise Exception.Create('GetValue failed. Invalid attribute index.');
@@ -271,28 +267,28 @@ begin
   else if e.Index = 6 Then
   begin
     if e.Value.isType<TBytes> Then
-      FDeviceAddress := TGXCommon.ChangeType(e.Value.AsType<TBytes>, TDataType.dtString).ToString()
+      FDeviceAddress := TGXCommon.ChangeType(e.Value.AsType<TBytes>(), TDataType.dtString).ToString()
     else
       FDeviceAddress := e.Value.ToString;
   end
   else if e.Index = 7 Then
   begin
     if e.Value.isType<TBytes> Then
-      FPassword1 := TGXCommon.ChangeType(e.Value.AsType<TBytes>, TDataType.dtString).ToString()
+      FPassword1 := TGXCommon.ChangeType(e.Value.AsType<TBytes>(), TDataType.dtString).ToString()
     else
       FPassword1 := e.Value.ToString;
   end
   else if e.Index = 8 Then
   begin
     if e.Value.isType<TBytes> Then
-      Password2 := TGXCommon.ChangeType(e.Value.AsType<TBytes>, TDataType.dtString).ToString()
+      Password2 := TGXCommon.ChangeType(e.Value.AsType<TBytes>(), TDataType.dtString).ToString()
     else
       Password2 := e.Value.ToString;
   end
   else if e.Index = 9 Then
   begin
     if e.Value.isType<TBytes> Then
-      FPassword5 := TGXCommon.ChangeType(e.Value.AsType<TBytes>, TDataType.dtString).ToString()
+      FPassword5 := TGXCommon.ChangeType(e.Value.AsType<TBytes>(), TDataType.dtString).ToString()
     else
       FPassword5 := e.Value.ToString;
   end

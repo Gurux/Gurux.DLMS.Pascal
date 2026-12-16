@@ -1,40 +1,35 @@
-//
-// --------------------------------------------------------------------------
-//  Gurux Ltd
-// 
-//
-//
-// Filename:        $HeadURL$
-//
-// Version:         $Revision$,
-//                  $Date$
-//                  $Author$
-//
-// Copyright (c) Gurux Ltd
-//
-//---------------------------------------------------------------------------
-//
-//  DESCRIPTION
-//
-// This file is a part of Gurux Device Framework.
-//
-// Gurux Device Framework is Open Source software; you can redistribute it
-// and/or modify it under the terms of the GNU General Public License 
-// as published by the Free Software Foundation; version 2 of the License.
-// Gurux Device Framework is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of 
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. 
-// See the GNU General Public License for more details.
-//
-// This code is licensed under the GNU General Public License v2. 
-// Full text may be retrieved at http://www.gnu.org/licenses/gpl-2.0.txt
-//---------------------------------------------------------------------------
+{ --------------------------------------------------------------------------
+  Gurux Ltd
+
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
 
 unit Gurux.DLMS.GXDLMSObject;
 
 interface
-uses GXCommon, Rtti, System.Classes, Generics.Collections,
-System.Variants,
+uses GXCommon, Rtti, Classes, Generics.Collections,
+Variants,
 SysUtils, Gurux.DLMS.ObjectType, Gurux.DLMS.GXAttributeCollection,
 Gurux.DLMS.AccessMode, Gurux.DLMS.GXDLMSException, Gurux.DLMS.MethodAccessMode,
 Gurux.DLMS.DataType, Gurux.DLMS.ErrorCode, Gurux.DLMS.Priority, Gurux.DLMS.ServiceClass,
@@ -52,7 +47,8 @@ Gurux.DLMS.Plc.GXDLMSPlcRegister,
 Gurux.DLMS.Plc.GXDLMSPlcMeterInfo,
 Gurux.DLMS.Enums.AccessMode3,
 Gurux.DLMS.Enums.MethodAccessMode3,
-Gurux.DLMS.GXDLMSTranslatorStructure;
+Gurux.DLMS.GXDLMSTranslatorStructure,
+  Gurux.DLMS.Compatibility;
 
 const
 // Server frame sequence starting number.
@@ -311,11 +307,14 @@ private
   FEphemeralAuthenticationKey: TBytes;
   FAssignedAssociation: TGXDLMSObject;
   FExpectedInvocationCounter: UInt32;
+  FServerRX,FServerTX: Byte;
 
   public
   function GetAssignedAssociation(): TGXDLMSObject;
   procedure SetAssignedAssociation(AValue: TGXDLMSObject);
 
+  property ServerReceiveSequence: Byte read FServerRX;
+  property ServerSendSequence: Byte read FServerTX;
   property ExpectedInvocationCounter: UInt32 read FExpectedInvocationCounter write FExpectedInvocationCounter;
 
   // Ephemeral KEK.
@@ -557,7 +556,7 @@ end;
 implementation
 
 uses DateUtils,
-  ScktComp, TypInfo, ActiveX, Gurux.DLMS.GXDLMS,
+  TypInfo, Gurux.DLMS.GXDLMS,
   Gurux.DLMS.GXDLMSConverter, GXObjectFactory,
   Gurux.DLMS.Plc.Enums.PlcSourceAddress,
   Gurux.DLMS.Plc.Enums.PlcDestinationAddress,
@@ -924,7 +923,7 @@ begin
       sb.Append(', ');
     end;
     //Remove last commma.
-    sb.Remove(sb.Length - 2, 2);
+    if Count <> 0 then sb.Remove(sb.Length - 2, 2);
     sb.Append(']');
     Result := sb.ToString;
   finally
@@ -1217,6 +1216,7 @@ end;
 ///Reset frame sequence.
 procedure TGXDLMSSettings.ResetFrameSequence;
 begin
+    FServerRX:=0; FServerTX:=0;
     if IsServer then
     begin
         FSenderFrame := $1E;
@@ -1233,6 +1233,14 @@ function TGXDLMSSettings.CheckFrame(frame : Byte; xml: TGXDLMSTranslatorStructur
 var
   expected: BYTE;
 begin
+  if IsServer then begin
+   if frame=$93 then ResetFrameSequence;
+   if (frame and 1)=0 then begin
+    Result:=((frame shr 1) and 7)=FServerRX;
+    if Result then FServerRX:=(FServerRX+1) and 7;
+   end else Result:=True;
+   Exit;
+  end;
   //If notify
   if frame = $13 Then
   begin
@@ -1351,6 +1359,9 @@ end;
 /// Generates I-frame.
 function TGXDLMSSettings.NextSend(first : Boolean) : Byte;
 begin
+    if IsServer then begin
+      Result:=$10 or (FServerTX shl 1) or (FServerRX shl 5); FServerTX:=(FServerTX+1) and 7; Exit;
+    end;
     if (first) then
     begin
         FSenderFrame := IncreaseReceiverSequence(IncreaseSendSequence(FSenderFrame));
@@ -1365,6 +1376,7 @@ end;
 ///Generates Receiver Ready S-frame.
 function TGXDLMSSettings.ReceiverReady : Byte;
 begin
+    if IsServer then begin Result:=$11 or (FServerRX shl 5); Exit; end;
     FSenderFrame := (IncreaseReceiverSequence(FSenderFrame) or 1);
     Result := FSenderFrame and $F1;
 end;
@@ -1372,6 +1384,7 @@ end;
 ///Generates Keep Alive S-frame.
 function TGXDLMSSettings.KeepAlive : Byte;
 begin
+    if IsServer then begin Result:=$11 or (FServerRX shl 5); Exit; end;
     FSenderFrame := (FSenderFrame or 1);
     Result := FSenderFrame and $F1;
 end;

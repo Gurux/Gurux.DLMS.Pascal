@@ -1,40 +1,35 @@
-//
-// --------------------------------------------------------------------------
-//  Gurux Ltd
-//
-//
-//
-// Filename:        $HeadURL$
-//
-// Version:         $Revision$,
-//                  $Date$
-//                  $Author$
-//
-// Copyright (c) Gurux Ltd
-//
-//---------------------------------------------------------------------------
-//
-//  DESCRIPTION
-//
-// This file is a part of Gurux Device Framework.
-//
-// Gurux Device Framework is Open Source software; you can redistribute it
-// and/or modify it under the terms of the GNU General Public License
-// as published by the Free Software Foundation; version 2 of the License.
-// Gurux Device Framework is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-// See the GNU General Public License for more details.
-//
-// This code is licensed under the GNU General Public License v2.
-// Full text may be retrieved at http://www.gnu.org/licenses/gpl-2.0.txt
-//---------------------------------------------------------------------------
+{ --------------------------------------------------------------------------
+  Gurux Ltd
+
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
 
 unit Gurux.DLMS.Objects.GXDLMSActivityCalendar;
 
 interface
 
-uses GXCommon, SysUtils, Rtti, System.Generics.Collections,
+uses GXCommon, SysUtils, Rtti, Generics.Collections,
 Gurux.DLMS.ObjectType, Gurux.DLMS.DataType, Gurux.DLMS.GXDLMSObject,
 Gurux.DLMS.GXDateTime,
 Gurux.DLMS.GXDLMSSeasonProfile,
@@ -42,7 +37,8 @@ Gurux.DLMS.GXDLMSWeekProfile,
 Gurux.DLMS.GXDLMSDayProfile,
 Gurux.DLMS.GXDLMSDayProfileAction,
 GXByteBuffer,
-Gurux.DLMS.IGXDLMSClient;
+Gurux.DLMS.IGXDLMSClient,
+  Gurux.DLMS.Compatibility;
 
 type
 TGXDLMSActivityCalendar = class(TGXDLMSObject)
@@ -66,7 +62,7 @@ public
   destructor Destroy;override;
   constructor Create; overload;
   constructor Create(ln: string); overload;
-  constructor Create(ln: string; sn: System.UInt16); overload;
+  constructor Create(ln: string; sn: UInt16); overload;
 
   property CalendarNameActive: string read FCalendarNameActive write FCalendarNameActive;
 
@@ -101,6 +97,15 @@ end;
 
 implementation
 
+type
+  // Named specialization for checked TValue boxing.
+  TGXActivityCalendarBoxed1 = TObjectList<TGXDLMSSeasonProfile>;
+  // Named specialization for checked TValue boxing.
+  TGXActivityCalendarBoxed2 = TObjectList<TGXDLMSWeekProfile>;
+  // Named specialization for checked TValue boxing.
+  TGXActivityCalendarBoxed3 = TObjectList<TGXDLMSDayProfile>;
+
+
 constructor TGXDLMSActivityCalendar.Create;
 begin
   Create('0.0.13.0.0.255', 0);
@@ -111,9 +116,10 @@ begin
   Create(ln, 0);
 end;
 
-constructor TGXDLMSActivityCalendar.Create(ln: string; sn: System.UInt16);
+constructor TGXDLMSActivityCalendar.Create(ln: string; sn: UInt16);
 begin
   inherited Create(TObjectType.otActivityCalendar, ln, 0);
+  FTime:=TGXDateTime.Create(TGXDateTime.MinDateTime);
   FSeasonProfileActive := TObjectList<TGXDLMSSeasonProfile>.Create();
   FWeekProfileTableActive := TObjectList<TGXDLMSWeekProfile>.Create();
   FDayProfileTableActive := TObjectList<TGXDLMSDayProfile>.Create();
@@ -139,13 +145,13 @@ end;
 function TGXDLMSActivityCalendar.GetValues() : TArray<TValue>;
 begin
   Result := TArray<TValue>.Create(FLogicalName, FCalendarNameActive,
-                TValue.From(FSeasonProfileActive),
-                TValue.From(FWeekProfileTableActive),
-                TValue.From(FDayProfileTableActive),
-                TValue.From(FCalendarNamePassive),
-                TValue.From(FSeasonProfilePassive),
-                TValue.From(FWeekProfileTablePassive),
-                TValue.From(FDayProfileTablePassive), FTime);
+                TValue.From<TGXActivityCalendarBoxed1>(FSeasonProfileActive),
+                TValue.From<TGXActivityCalendarBoxed2>(FWeekProfileTableActive),
+                TValue.From<TGXActivityCalendarBoxed3>(FDayProfileTableActive),
+                TValue.From<string>(FCalendarNamePassive),
+                TValue.From<TGXActivityCalendarBoxed1>(FSeasonProfilePassive),
+                TValue.From<TGXActivityCalendarBoxed2>(FWeekProfileTablePassive),
+                TValue.From<TGXActivityCalendarBoxed3>(FDayProfileTablePassive), FTime);
 end;
 
 function TGXDLMSActivityCalendar.GetAttributeIndexToRead(All: Boolean): TArray<Integer>;
@@ -241,7 +247,7 @@ begin
   end
   else if index = 10 Then
   begin
-    Result := TDataType.dtDateTime;
+    Result := TDataType.dtOctetString;
   end
   else
   	raise Exception.Create('GetDataType failed. Invalid attribute index.');
@@ -254,7 +260,7 @@ var
 begin
   data := TGXByteBuffer.Create();
   try
-    data.Add(Integer(TDataType.dtArray));
+    data.SetUInt8(Integer(TDataType.dtArray));
     if profile = Nil Then
     begin
       //Add count
@@ -266,14 +272,14 @@ begin
       TGXCommon.SetObjectCount(profile.Count, data);
       for it in profile do
       begin
-        data.Add(Integer(TDataType.dtStructure));
-        data.Add(3);
-        TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From(TGXCommon.GetBytes(it.Name)));
+        data.SetUInt8(Integer(TDataType.dtStructure));
+        data.SetUInt8(3);
+        TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From<TBytes>(TGXCommon.GetBytes(it.Name)));
         TGXCommon.SetData(data, TDataType.dtOctetString, it.Start);
-        TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From(TGXCommon.GetBytes(it.WeekName)));
+        TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From<TBytes>(TGXCommon.GetBytes(it.WeekName)));
       end
     end;
-    Result := TValue.From(data.ToArray());
+    Result := TValue.From<TBytes>(data.ToArray());
   finally
     FreeAndNil(data);
   end;
@@ -286,7 +292,7 @@ var
 begin
   data := TGXByteBuffer.Create;
   try
-    data.Add(Integer(TDataType.dtArray));
+    data.SetUInt8(Integer(TDataType.dtArray));
     if profile = Nil Then
     begin
       //Add count
@@ -298,9 +304,9 @@ begin
       TGXCommon.SetObjectCount(profile.Count, data);
       for wp in profile do
       begin
-        data.Add(Integer(TDataType.dtStructure));
-        data.Add(8);
-        TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From(TGXCommon.GetBytes(wp.Name)));
+        data.SetUInt8(Integer(TDataType.dtStructure));
+        data.SetUInt8(8);
+        TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From<TBytes>(TGXCommon.GetBytes(wp.Name)));
         TGXCommon.SetData(data, TDataType.dtUInt8, wp.Monday);
         TGXCommon.SetData(data, TDataType.dtUInt8, wp.Tuesday);
         TGXCommon.SetData(data, TDataType.dtUInt8, wp.Wednesday);
@@ -310,7 +316,7 @@ begin
         TGXCommon.SetData(data, TDataType.dtUInt8, wp.Sunday);
       end
     end;
-    Result := TValue.From(data.ToArray());
+    Result := TValue.From<TBytes>(data.ToArray());
   finally
     FreeAndNil(data);
   end;
@@ -324,7 +330,7 @@ var
 begin
   data := TGXByteBuffer.Create;
   try
-    data.Add(Integer(TDataType.dtArray));
+    data.SetUInt8(Integer(TDataType.dtArray));
     if DayProfileTableActive = Nil Then
     begin
       //Add count
@@ -336,24 +342,24 @@ begin
       TGXCommon.SetObjectCount(DayProfileTableActive.Count, data);
       for dp in FDayProfileTableActive do
       begin
-        data.Add(Integer(TDataType.dtStructure));
-        data.Add(2);
+        data.SetUInt8(Integer(TDataType.dtStructure));
+        data.SetUInt8(2);
         TGXCommon.SetData(data, TDataType.dtUInt8, dp.DayId);
-        data.Add(Integer(TDataType.dtArray));
+        data.SetUInt8(Integer(TDataType.dtArray));
         //Add count
         TGXCommon.SetObjectCount(dp.DaySchedules.Count, data);
         for action in dp.DaySchedules do
         begin
-          data.Add(Integer(TDataType.dtStructure));
-          data.Add(3);
+          data.SetUInt8(Integer(TDataType.dtStructure));
+          data.SetUInt8(3);
           TGXCommon.SetData(data, TDataType.dtTime, action.StartTime);
           TGXCommon.SetData(data, TDataType.dtOctetString,
-                    TValue.From(TGXCommon.LogicalNameToBytes(action.ScriptLogicalName)));
+                    TValue.From<TBytes>(TGXCommon.GetLogicalName(action.ScriptLogicalName)));
           TGXCommon.SetData(data, TDataType.dtUInt16, action.ScriptSelector);
         end
       end
     end;
-    Result := TValue.From(data.ToArray());
+    Result := TValue.From<TBytes>(data.ToArray());
   finally
     FreeAndNil(data);
   end;
@@ -363,7 +369,7 @@ function TGXDLMSActivityCalendar.GetValue(e: TValueEventArgs): TValue;
 begin
   if e.Index = 1 then
   begin
-    Result := TValue.From(TGXDLMSObject.GetLogicalName(FLogicalName));
+    Result := TValue.From<TBytes>(TGXDLMSObject.GetLogicalName(FLogicalName));
   end
   else if e.Index = 2 Then
   begin
@@ -412,8 +418,8 @@ begin
   end
   else if e.Index = 2 Then
   begin
-    if e.Value.IsType<TBytes> Then
-      FCalendarNameActive := TGXCommon.ChangeType(e.Value.AsType<TBytes>, TDataType.dtString).ToString()
+    if (e.Value.IsType<TBytes>()) Then
+      FCalendarNameActive := TGXCommon.ChangeType(e.Value.AsType<TBytes>(), TDataType.dtString).ToString()
     else
       FCalendarNameActive := e.Value.ToString;
   end
@@ -422,13 +428,13 @@ begin
     FSeasonProfileActive.Clear;
     if Not e.Value.IsEmpty Then
     begin
-      for item in e.Value.AsType<TArray<TValue>> do
+      for item in e.Value.AsType<TGXValueArray>() do
       begin
         sp := TGXDLMSSeasonProfile.Create();
         try
-          sp.Name := TGXCommon.ChangeType(item.GetArrayElement(0).AsType<TValue>.AsType<TBytes>, TDataType.dtString).ToString();
-          sp.Start := TGXCommon.ChangeType(item.GetArrayElement(1).AsType<TValue>.AsType<TBytes>, TDataType.dtDateTime).AsType<TGXDateTime>;
-          sp.WeekName := TGXCommon.ChangeType(item.GetArrayElement(2).AsType<TValue>.AsType<TBytes>, TDataType.dtString).ToString();
+          sp.Name := TGXCommon.ChangeType(item.GetArrayElement(0).AsType<TValue>().AsType<TBytes>(), TDataType.dtString).ToString();
+          sp.Start := TGXCommon.ChangeType(item.GetArrayElement(1).AsType<TValue>().AsType<TBytes>(), TDataType.dtDateTime).AsType<TGXDateTime>();
+          sp.WeekName := TGXCommon.ChangeType(item.GetArrayElement(2).AsType<TValue>().AsType<TBytes>(), TDataType.dtString).ToString();
         except
           sp.Free;
           raise;
@@ -442,18 +448,18 @@ begin
     FWeekProfileTableActive.Clear;
     if Not e.Value.IsEmpty Then
     begin
-      for item in e.Value.AsType<TArray<TValue>> do
+      for item in e.Value.AsType<TGXValueArray>() do
       begin
         wp := TGXDLMSWeekProfile.Create();
         try
-          wp.Name := TGXCommon.ChangeType(item.GetArrayElement(0).AsType<TValue>.AsType<TBytes>, TDataType.dtString).ToString();
-          wp.Monday := item.GetArrayElement(1).AsType<TValue>.AsInteger;
-          wp.Tuesday := item.GetArrayElement(2).AsType<TValue>.AsInteger;
-          wp.Wednesday := item.GetArrayElement(3).AsType<TValue>.AsInteger;
-          wp.Thursday := item.GetArrayElement(4).AsType<TValue>.AsInteger;
-          wp.Friday := item.GetArrayElement(5).AsType<TValue>.AsInteger;
-          wp.Saturday := item.GetArrayElement(6).AsType<TValue>.AsInteger;
-          wp.Sunday := item.GetArrayElement(7).AsType<TValue>.AsInteger;
+          wp.Name := TGXCommon.ChangeType(item.GetArrayElement(0).AsType<TValue>().AsType<TBytes>(), TDataType.dtString).ToString();
+          wp.Monday := item.GetArrayElement(1).AsType<TValue>().AsInteger;
+          wp.Tuesday := item.GetArrayElement(2).AsType<TValue>().AsInteger;
+          wp.Wednesday := item.GetArrayElement(3).AsType<TValue>().AsInteger;
+          wp.Thursday := item.GetArrayElement(4).AsType<TValue>().AsInteger;
+          wp.Friday := item.GetArrayElement(5).AsType<TValue>().AsInteger;
+          wp.Saturday := item.GetArrayElement(6).AsType<TValue>().AsInteger;
+          wp.Sunday := item.GetArrayElement(7).AsType<TValue>().AsInteger;
         except
           wp.Free;
           raise;
@@ -467,18 +473,18 @@ begin
     FDayProfileTableActive.Clear;
     if Not e.Value.IsEmpty Then
     begin
-    for item in e.Value.AsType<TArray<TValue>> do
+    for item in e.Value.AsType<TGXValueArray>() do
       begin
         dp := TGXDLMSDayProfile.Create();
         try
-          dp.DayId := item.GetArrayElement(0).AsType<TValue>.AsInteger;
-          for it in item.GetArrayElement(1).AsType<TValue>.AsType<TArray<TValue>> do
+          dp.DayId := item.GetArrayElement(0).AsType<TValue>().AsInteger;
+          for it in item.GetArrayElement(1).AsType<TValue>().AsType<TGXValueArray>() do
           begin
             ac := TGXDLMSDayProfileAction.Create();
             try
-              ac.StartTime := TGXCommon.ChangeType(it.GetArrayElement(0).AsType<TValue>.AsType<TBytes>, TDataType.dtTime).AsType<TGXDateTime>;
+              ac.StartTime := TGXCommon.ChangeType(it.GetArrayElement(0).AsType<TValue>().AsType<TBytes>(), TDataType.dtTime).AsType<TGXDateTime>();
               ac.ScriptLogicalName := TGXCommon.ToLogicalName(it.GetArrayElement(1));
-              ac.ScriptSelector := it.GetArrayElement(2).AsType<TValue>.AsInteger;
+              ac.ScriptSelector := it.GetArrayElement(2).AsType<TValue>().AsInteger;
             except
               ac.Free;
               raise;
@@ -495,8 +501,8 @@ begin
   end
   else if e.Index = 6 Then
   begin
-    if e.Value.IsType<TBytes> Then
-      FCalendarNamePassive := TGXCommon.ChangeType(e.Value.AsType<TBytes>, TDataType.dtString).ToString()
+    if (e.Value.IsType<TBytes>()) Then
+      FCalendarNamePassive := TGXCommon.ChangeType(e.Value.AsType<TBytes>(), TDataType.dtString).ToString()
     else
       FCalendarNamePassive := e.Value.ToString;
   end
@@ -505,13 +511,13 @@ begin
     FSeasonProfilePassive.Clear;
     if Not e.Value.IsEmpty Then
     begin
-      for item in e.Value.AsType<TArray<TValue>> do
+      for item in e.Value.AsType<TGXValueArray>() do
       begin
         sp := TGXDLMSSeasonProfile.Create();
         try
-          sp.Name := TGXCommon.ChangeType(item.GetArrayElement(0).AsType<TValue>.AsType<TBytes>, TDataType.dtString).ToString();
-          sp.Start := TGXCommon.ChangeType(item.GetArrayElement(1).AsType<TValue>.AsType<TBytes>, TDataType.dtDateTime).AsType<TGXDateTime>;
-          sp.WeekName := TGXCommon.ChangeType(item.GetArrayElement(2).AsType<TValue>.AsType<TBytes>, TDataType.dtString).ToString();
+          sp.Name := TGXCommon.ChangeType(item.GetArrayElement(0).AsType<TValue>().AsType<TBytes>(), TDataType.dtString).ToString();
+          sp.Start := TGXCommon.ChangeType(item.GetArrayElement(1).AsType<TValue>().AsType<TBytes>(), TDataType.dtDateTime).AsType<TGXDateTime>();
+          sp.WeekName := TGXCommon.ChangeType(item.GetArrayElement(2).AsType<TValue>().AsType<TBytes>(), TDataType.dtString).ToString();
         except
           sp.Free;
           raise;
@@ -525,19 +531,19 @@ begin
     FWeekProfileTablePassive.Clear;
     if Not e.Value.IsEmpty Then
     begin
-      for item in e.Value.AsType<TArray<TValue>> do
+      for item in e.Value.AsType<TGXValueArray>() do
       begin
         wp := TGXDLMSWeekProfile.Create();
         try
-          wp.Name := TGXCommon.ChangeType(item.GetArrayElement(0).AsType<TValue>.AsType<TBytes>,
+          wp.Name := TGXCommon.ChangeType(item.GetArrayElement(0).AsType<TValue>().AsType<TBytes>(),
                     TDataType.dtString).ToString();
-          wp.Monday := item.GetArrayElement(1).AsType<TValue>.AsInteger;
-          wp.Tuesday := item.GetArrayElement(2).AsType<TValue>.AsInteger;
-          wp.Wednesday := item.GetArrayElement(3).AsType<TValue>.AsInteger;
-          wp.Thursday := item.GetArrayElement(4).AsType<TValue>.AsInteger;
-          wp.Friday := item.GetArrayElement(5).AsType<TValue>.AsInteger;
-          wp.Saturday := item.GetArrayElement(6).AsType<TValue>.AsInteger;
-          wp.Sunday := item.GetArrayElement(7).AsType<TValue>.AsInteger;
+          wp.Monday := item.GetArrayElement(1).AsType<TValue>().AsInteger;
+          wp.Tuesday := item.GetArrayElement(2).AsType<TValue>().AsInteger;
+          wp.Wednesday := item.GetArrayElement(3).AsType<TValue>().AsInteger;
+          wp.Thursday := item.GetArrayElement(4).AsType<TValue>().AsInteger;
+          wp.Friday := item.GetArrayElement(5).AsType<TValue>().AsInteger;
+          wp.Saturday := item.GetArrayElement(6).AsType<TValue>().AsInteger;
+          wp.Sunday := item.GetArrayElement(7).AsType<TValue>().AsInteger;
         except
           wp.Free;
           raise;
@@ -551,18 +557,18 @@ begin
     FDayProfileTablePassive.Clear;
     if Not e.Value.IsEmpty Then
     begin
-      for item in e.Value.AsType<TArray<TValue>> do
+      for item in e.Value.AsType<TGXValueArray>() do
       begin
         dp := TGXDLMSDayProfile.Create();
         try
-          dp.DayId := item.GetArrayElement(0).AsType<TValue>.AsInteger;
-          for it in item.GetArrayElement(1).AsType<TValue>.AsType<TArray<TValue>> do
+          dp.DayId := item.GetArrayElement(0).AsType<TValue>().AsInteger;
+          for it in item.GetArrayElement(1).AsType<TValue>().AsType<TGXValueArray>() do
           begin
             ac := TGXDLMSDayProfileAction.Create();
             try
-              ac.StartTime := TGXCommon.ChangeType(it.GetArrayElement(0).AsType<TValue>.AsType<TBytes>, TDataType.dtTime).AsType<TGXDateTime>;
+              ac.StartTime := TGXCommon.ChangeType(it.GetArrayElement(0).AsType<TValue>().AsType<TBytes>(), TDataType.dtTime).AsType<TGXDateTime>();
               ac.ScriptLogicalName := TGXCommon.ToLogicalName(it.GetArrayElement(1));
-              ac.ScriptSelector := it.GetArrayElement(2).AsType<TValue>.AsInteger;
+              ac.ScriptSelector := it.GetArrayElement(2).AsType<TValue>().AsInteger;
             except
               ac.Free;
               raise;
@@ -580,13 +586,13 @@ begin
   else if e.Index = 10 Then
   begin
     FreeAndNil(FTime);
-    if e.Value.IsType<TBytes> Then
+    if (e.Value.IsType<TBytes>()) Then
     begin
-      FTime := TGXCommon.ChangeType(e.Value.AsType<TBytes>, TDataType.dtDateTime).AsType<TGXDateTime>;
+      FTime := TGXCommon.ChangeType(e.Value.AsType<TBytes>(), TDataType.dtDateTime).AsType<TGXDateTime>();
     end
     else
     begin
-      FTime := e.Value.AsType<TGXDateTime>;
+      FTime := e.Value.AsType<TGXDateTime>();
     end;
   end
   else

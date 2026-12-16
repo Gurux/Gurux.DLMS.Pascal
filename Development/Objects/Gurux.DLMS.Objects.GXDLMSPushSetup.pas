@@ -1,46 +1,42 @@
-//
-// --------------------------------------------------------------------------
-//  Gurux Ltd
-//
-//
-//
-// Filename:        $HeadURL$
-//
-// Version:         $Revision$,
-//                  $Date$
-//                  $Author$
-//
-// Copyright (c) Gurux Ltd
-//
-//---------------------------------------------------------------------------
-//
-//  DESCRIPTION
-//
-// This file is a part of Gurux Device Framework.
-//
-// Gurux Device Framework is Open Source software; you can redistribute it
-// and/or modify it under the terms of the GNU General Public License
-// as published by the Free Software Foundation; version 2 of the License.
-// Gurux Device Framework is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-// See the GNU General Public License for more details.
-//
-// This code is licensed under the GNU General Public License v2.
-// Full text may be retrieved at http://www.gnu.org/licenses/gpl-2.0.txt
-//---------------------------------------------------------------------------
+{ --------------------------------------------------------------------------
+  Gurux Ltd
+
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
 
 unit Gurux.DLMS.Objects.GXDLMSPushSetup;
 
 interface
 
-uses GXCommon, SysUtils, Rtti, System.Generics.Collections,
+uses GXCommon, SysUtils, Rtti, Generics.Collections,
 Gurux.DLMS.GXDateTime,
 Gurux.DLMS.ObjectType, Gurux.DLMS.DataType, Gurux.DLMS.GXDLMSObject,
 Gurux.DLMS.Objects.GXSendDestinationAndMethod,
 Gurux.DLMS.Objects.ServiceType, Gurux.DLMS.Objects.MessageType,
 Gurux.DLMS.GXDLMSCaptureObject, GXByteBuffer,
-Gurux.DLMS.IGXDLMSClient;
+Gurux.DLMS.IGXDLMSClient,
+  Gurux.DLMS.Compatibility;
 
 type
 TGXDLMSPushSetup = class(TGXDLMSObject)
@@ -50,10 +46,16 @@ TGXDLMSPushSetup = class(TGXDLMSObject)
   FRandomisationStartInterval : WORD;
   FNumberOfRetries : byte;
   FRepetitionDelay : WORD;
+  FExtendedObjects, FProtectionParameters, FConfirmationParameters: TGXValueArray;
+  FPortReference: string;
+  FPushClientSap: ShortInt;
+  FOperationMethod: Byte;
+  FLastConfirmation: TBytes;
+  FDelayMin, FDelayExponent, FDelayMax: UInt16;
 
   constructor Create; overload;
   constructor Create(ln: string); overload;
-  constructor Create(ln: string; sn: System.UInt16); overload;
+  constructor Create(ln: string; sn: UInt16); overload;
   destructor Destroy;override;
 
   property PushObjectList: TObjectList<TGXDLMSCaptureObject> read FPushObjectList;
@@ -78,7 +80,19 @@ TGXDLMSPushSetup = class(TGXDLMSObject)
 end;
 
 implementation
-uses GXObjectFactory;
+uses GXObjectFactory, Gurux.DLMS.Objects.GXCosemValue;
+
+type
+  // Named specialization for checked TValue boxing.
+  TGXPushSetupBoxed1 = TArray<TGXDLMSCaptureObject>;
+  // Named specialization for checked TValue boxing.
+  TGXPushSetupBoxed2 = TArray<TPair<TGXDateTime, TGXDateTime>>;
+
+
+type
+  // Named specialization for Delphi/FPC constructor compatibility.
+  TGXPushSetupCollection1 = TList<TPair<TGXDateTime, TGXDateTime>>;
+
 
 constructor TGXDLMSPushSetup.Create;
 begin
@@ -90,12 +104,15 @@ begin
   Create(ln, 0);
 end;
 
-constructor TGXDLMSPushSetup.Create(ln: string; sn: System.UInt16);
+constructor TGXDLMSPushSetup.Create(ln: string; sn: UInt16);
 begin
   inherited Create(TObjectType.otPushSetup, ln, 0);
   FPushObjectList := TObjectList<TGXDLMSCaptureObject>.Create();
   FSendDestinationAndMethod := TGXSendDestinationAndMethod.Create();
-  FCommunicationWindow := TList<TPair<TGXDateTime, TGXDateTime>>.Create();
+  FCommunicationWindow := TGXPushSetupCollection1.Create();
+  FConfirmationParameters:=TGXCosemValue.DefaultValue('s(25,6)').AsType<TGXValueArray>;
+  FConfirmationParameters[0]:=TValue.From<TBytes>(TBytes.Create($FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$80,0,$FF));
+  FLastConfirmation:=TBytes.Create($FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$80,0,$FF);
 end;
 
 destructor TGXDLMSPushSetup.Destroy;
@@ -108,8 +125,8 @@ end;
 
 function TGXDLMSPushSetup.GetValues() : TArray<TValue>;
 begin
-  Result := TArray<TValue>.Create(FLogicalName, TValue.From(FPushObjectList.ToArray()),
-            FSendDestinationAndMethod, TValue.From(FCommunicationWindow.ToArray()),
+  Result := TArray<TValue>.Create(FLogicalName, TValue.From<TGXPushSetupBoxed1>(FPushObjectList.ToArray()),
+            FSendDestinationAndMethod, TValue.From<TGXPushSetupBoxed2>(FCommunicationWindow.ToArray()),
             FRandomisationStartInterval, FNumberOfRetries, FRepetitionDelay);
 end;
 
@@ -153,16 +170,28 @@ end;
 
 function TGXDLMSPushSetup.GetAttributeCount: Integer;
 begin
-  Result := 7;
+  if Version=0 then Result:=7 else if Version=1 then Result:=10 else Result:=13;
 end;
 
 function TGXDLMSPushSetup.GetMethodCount: Integer;
 begin
-  Result := 1;
+  if Version<2 then Result:=1 else Result:=2;
 end;
 
 function TGXDLMSPushSetup.GetDataType(index: Integer): TDataType;
 begin
+  if (Version>0) and (index>7) then begin
+   case index of
+   8: Result:=TDataType.dtOctetString;
+   13: Result:=TDataType.dtDateTime;
+   9: Result:=TDataType.dtInt8;
+   10: Result:=TDataType.dtArray;
+   11: Result:=TDataType.dtEnum;
+   12: Result:=TDataType.dtStructure;
+   else raise EArgumentException.Create('Invalid push attribute'); end;
+   Exit;
+  end;
+  if (Version>1) and (index=7) then begin Result:=TDataType.dtStructure; Exit; end;
   if (index = 1) then
   begin
     Result := TDataType.dtOctetString;
@@ -189,10 +218,24 @@ var
  it: TGXDLMSCaptureObject;
  it2: TPair<TGXDateTime, TGXDateTime>;
 begin
+  if Version>0 then begin
+   case e.Index of
+   2: if Version>1 then begin Result:=TValue.From<TBytes>(TGXCosemValue.Encode('a(s(18,9,15,18,s(22,*),a(s(18,9,15,18))))',TValue.From<TGXValueArray>(FExtendedObjects))); Exit; end;
+   8: begin Result:=TValue.From<TBytes>(TGXCommon.GetLogicalName(FPortReference)); Exit; end;
+   9: begin Result:=TValue.From<ShortInt>(FPushClientSap); Exit; end;
+   10: begin Result:=TValue.From<TBytes>(TGXCosemValue.Encode('a(s(22,s(9,9,9,s(22,*))))',TValue.From<TGXValueArray>(FProtectionParameters))); Exit; end;
+   11: begin Result:=Integer(FOperationMethod); Exit; end;
+   12: begin Result:=TValue.From<TBytes>(TGXCosemValue.Encode('s(25,6)',TValue.From<TGXValueArray>(FConfirmationParameters))); Exit; end;
+   13: begin Result:=TValue.From<TBytes>(FLastConfirmation); Exit; end;
+   end;
+  end;
+  if (Version>1) and (e.Index=7) then begin
+   Result:=TValue.From<TBytes>(TGXCosemValue.Encode('s(18,18,18)',TValue.From<TGXValueArray>(TGXValueArray.Create(TValue.From<UInt16>(FDelayMin),TValue.From<UInt16>(FDelayExponent),TValue.From<UInt16>(FDelayMax))))); Exit;
+  end;
   buff:= TGXByteBuffer.Create();
   try
     if (e.Index = 1) then
-      Result := TValue.From(TGXDLMSObject.GetLogicalName(FLogicalName))
+      Result := TValue.From<TBytes>(TGXDLMSObject.GetLogicalName(FLogicalName))
     else if e.Index = 2 Then
     begin
       buff.SetUInt8(Integer(TDataType.dtArray));
@@ -202,20 +245,20 @@ begin
         buff.SetUInt8(Integer(TDataType.dtStructure));
         buff.SetUInt8(4);
         TGXCommon.SetData(buff, TDataType.dtUInt16, Integer(it.Target.ObjectType));
-        TGXCommon.SetData(buff, TDataType.dtOctetString, TValue.From(TGXCommon.LogicalNameToBytes(it.Target.LogicalName)));
+        TGXCommon.SetData(buff, TDataType.dtOctetString, TValue.From<TBytes>(TGXCommon.GetLogicalName(it.Target.LogicalName)));
         TGXCommon.SetData(buff, TDataType.dtInt8, it.AttributeIndex);
         TGXCommon.SetData(buff, TDataType.dtUInt16, it.DataIndex);
       end;
-      Result := TValue.From(buff.ToArray());
+      Result := TValue.From<TBytes>(buff.ToArray());
     end
     else if e.Index = 3 Then
     begin
       buff.SetUInt8(Integer(TDataType.dtStructure));
       buff.SetUInt8(3);
       TGXCommon.SetData(buff, TDataType.dtEnum, Integer(FSendDestinationAndMethod.FService));
-      TGXCommon.SetData(buff, TDataType.dtOctetString, TValue.From(TGXCommon.GetBytes(FSendDestinationAndMethod.FDestination)));
+      TGXCommon.SetData(buff, TDataType.dtOctetString, TValue.From<TBytes>(TGXCommon.GetBytes(FSendDestinationAndMethod.FDestination)));
       TGXCommon.SetData(buff, TDataType.dtEnum, Integer(FSendDestinationAndMethod.FMessage));
-      Result := TValue.From(buff.ToArray());
+      Result := TValue.From<TBytes>(buff.ToArray());
     end
     else if e.Index = 4 Then
     begin
@@ -228,7 +271,7 @@ begin
         TGXCommon.SetData(buff, TDataType.dtOctetString, it2.Key);
         TGXCommon.SetData(buff, TDataType.dtOctetString, it2.Value);
       end;
-      Result := TValue.From(buff.ToArray());
+      Result := TValue.From<TBytes>(buff.ToArray());
     end
     else if e.Index = 5 Then
       Result := FRandomisationStartInterval
@@ -255,6 +298,21 @@ var
   ln: String;
   ot: WORD;
 begin
+  if Version>0 then begin
+   case e.Index of
+   2: if Version>1 then begin FExtendedObjects:=TGXCosemValue.Normalize('a(s(18,9,15,18,s(22,*),a(s(18,9,15,18))))',e.Value).AsType<TGXValueArray>; Exit; end;
+   8: begin FPortReference:=TGXCommon.ToLogicalName(e.Value); Exit; end;
+   9: begin FPushClientSap:=e.Value.AsInteger; Exit; end;
+   10: begin FProtectionParameters:=TGXCosemValue.Normalize('a(s(22,s(9,9,9,s(22,*))))',e.Value).AsType<TGXValueArray>; Exit; end;
+   11: begin FOperationMethod:=e.Value.AsInteger; Exit; end;
+   12: begin FConfirmationParameters:=TGXCosemValue.Normalize('s(25,6)',e.Value).AsType<TGXValueArray>; Exit; end;
+   13: begin FLastConfirmation:=e.Value.AsType<TBytes>; if Length(FLastConfirmation)<>12 then raise EArgumentException.Create('Date-time length'); Exit; end;
+   end;
+  end;
+  if (Version>1) and (e.Index=7) then begin
+   FDelayMin:=e.Value.GetArrayElement(0).AsType<TValue>().AsInteger; FDelayExponent:=e.Value.GetArrayElement(1).AsType<TValue>().AsInteger; FDelayMax:=e.Value.GetArrayElement(2).AsType<TValue>().AsInteger; Exit;
+  end;
+
   if (e.Index = 1) then
   begin
    FLogicalName := TGXCommon.ToLogicalName(e.Value);
@@ -262,11 +320,11 @@ begin
   else if e.Index = 2 Then
   begin
     PushObjectList.Clear();
-    if e.Value.IsType<TArray<TValue>> Then
+    if (e.Value.IsType<TGXValueArray>()) Then
     begin
-      for it in e.Value.AsType<TArray<TValue>> do
+      for it in e.Value.AsType<TGXValueArray>() do
       begin
-        tmp := it.AsType<TArray<TValue>>();
+        tmp := it.AsType<TGXValueArray>();
         ot := tmp[0].AsInteger;
         ln := TGXCommon.ToLogicalName(tmp[1]);
         obj := e.Settings.Objects.FindByLN(TObjectType(ot), ln);
@@ -284,9 +342,9 @@ begin
   end
   else if e.Index = 3 Then
   begin
-    if e.Value.IsType<TArray<TValue>>() Then
+    if (e.Value.IsType<TGXValueArray>()) Then
     begin
-      tmp := e.Value.AsType<TArray<TValue>>();
+      tmp := e.Value.AsType<TGXValueArray>();
       if Length(tmp) = 0 Then
       begin
         SendDestinationAndMethod.Service := TServiceType.stTCP;
@@ -296,7 +354,7 @@ begin
       else
       begin
         SendDestinationAndMethod.Service := TServiceType(tmp[0].AsInteger);
-        SendDestinationAndMethod.Destination := TEncoding.ASCII.GetString(tmp[1].AsType<TBytes>);
+        SendDestinationAndMethod.Destination := TEncoding.ASCII.GetString(tmp[1].AsType<TBytes>());
         SendDestinationAndMethod.Message := TMessageType(tmp[2].AsInteger);
       end;
     end;
@@ -304,13 +362,13 @@ begin
   else if e.Index = 4 Then
   begin
     FCommunicationWindow.Clear();
-    if e.Value.IsType<TArray<TValue>>() Then
+    if (e.Value.IsType<TGXValueArray>()) Then
     begin
-      for it in e.Value.AsType<TArray<TValue>> do
+      for it in e.Value.AsType<TGXValueArray>() do
       begin
-        tmp := it.AsType<TArray<TValue>>();
-        starttm := TGXCommon.ChangeType(tmp[0].AsType<TBytes>, TDataType.dtDateTime).AsType<TGXDateTime>;
-        endtm := TGXCommon.ChangeType(tmp[1].AsType<TBytes>, TDataType.dtDateTime).AsType<TGXDateTime>;
+        tmp := it.AsType<TGXValueArray>();
+        starttm := TGXCommon.ChangeType(tmp[0].AsType<TBytes>(), TDataType.dtDateTime).AsType<TGXDateTime>();
+        endtm := TGXCommon.ChangeType(tmp[1].AsType<TBytes>(), TDataType.dtDateTime).AsType<TGXDateTime>();
         CommunicationWindow.Add(TPair<TGXDateTime, TGXDateTime>.Create(starttm, endtm));
       end;
     end;

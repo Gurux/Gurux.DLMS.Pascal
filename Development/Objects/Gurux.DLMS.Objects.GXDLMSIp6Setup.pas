@@ -1,41 +1,41 @@
-//
-// --------------------------------------------------------------------------
-//  Gurux Ltd
-//
-//
-//
-// Filename:        $HeadURL$
-//
-// Version:         $Revision$,
-//                  $Date$
-//                  $Author$
-//
-// Copyright (c) Gurux Ltd
-//
-//---------------------------------------------------------------------------
-//
-//  DESCRIPTION
-//
-// This file is a part of Gurux Device Framework.
-//
-// Gurux Device Framework is Open Source software; you can redistribute it
-// and/or modify it under the terms of the GNU General Public License
-// as published by the Free Software Foundation; version 2 of the License.
-// Gurux Device Framework is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-// See the GNU General Public License for more details.
-//
-// This code is licensed under the GNU General Public License v2.
-// Full text may be retrieved at http://www.gnu.org/licenses/gpl-2.0.txt
-//---------------------------------------------------------------------------
+{ --------------------------------------------------------------------------
+  Gurux Ltd
+
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
 
 unit Gurux.DLMS.Objects.GXDLMSIp6Setup;
 
 interface
 
-uses GXCommon, IdGlobal, SysUtils, Rtti, System.Generics.Collections,
-Gurux.DLMS.ObjectType, Gurux.DLMS.DataType, Gurux.DLMS.GXDLMSObject, GXByteBuffer;
+uses GXCommon,
+{$IFNDEF FPC}
+IdGlobal,
+{$ENDIF}
+SysUtils, Rtti, Generics.Collections,
+Gurux.DLMS.ObjectType, Gurux.DLMS.DataType, Gurux.DLMS.GXDLMSObject, GXByteBuffer,
+  Gurux.DLMS.Compatibility;
 
 type
 
@@ -76,7 +76,7 @@ TGXDLMSIp6Setup = class(TGXDLMSObject)
   public
   constructor Create; overload;
   constructor Create(ln: string); overload;
-  constructor Create(ln: string; sn: System.UInt16); overload;
+  constructor Create(ln: string; sn: UInt16); overload;
 
   property DataLinkLayerReference: string read FDataLinkLayerReference write FDataLinkLayerReference;
   property AddressConfigMode: TAddressConfigMode read FAddressConfigMode write FAddressConfigMode;
@@ -103,6 +103,25 @@ end;
 
 implementation
 
+type
+  // Named specialization for checked TValue boxing.
+  TGXIp6SetupBoxed1 = TArray<TIdIPv6Address>;
+  // Named specialization for checked TValue boxing.
+  TGXIp6SetupBoxed2 = TArray<TGXNeighborDiscoverySetup>;
+
+
+{$IFDEF FPC}
+resourcestring
+  SInvalidIPv6Length = 'An IPv6 address must contain exactly 16 octets.';
+
+procedure BytesToIPv6(const Bytes: TIdBytes; out Address: TIdIPv6Address);
+begin
+  if Length(Bytes) <> SizeOf(Address) then
+    raise EArgumentException.Create(SInvalidIPv6Length);
+  Move(Bytes[0], Address[0], SizeOf(Address));
+end;
+{$ENDIF}
+
 constructor TGXDLMSIp6Setup.Create;
 begin
   Create('', 0);
@@ -113,9 +132,9 @@ begin
   Create(ln, 0);
 end;
 
-constructor TGXDLMSIp6Setup.Create(ln: string; sn: System.UInt16);
+constructor TGXDLMSIp6Setup.Create(ln: string; sn: UInt16);
 begin
-  inherited Create(TObjectType.otIp4Setup, ln, 0);
+  inherited Create(TObjectType.otIp6Setup, ln, 0);
 end;
 
 destructor TGXDLMSIp6Setup.Destroy;
@@ -126,10 +145,10 @@ end;
 function TGXDLMSIp6Setup.GetValues() : TArray<TValue>;
 begin
   Result := TArray<TValue>.Create(FLogicalName, FDataLinkLayerReference,
-        TValue.From(FAddressConfigMode), TValue.From(FUnicastIPAddress),
-        TValue.From(FMulticastIPAddress),
-        TValue.From(FGatewayIPAddress), TValue.From(FPrimaryDNSAddress), TValue.From(FSecondaryDNSAddress),
-        FTrafficClass, TValue.From(FNeighborDiscoverySetup));
+        TValue.From<TAddressConfigMode>(FAddressConfigMode), TValue.From<TGXIp6SetupBoxed1>(FUnicastIPAddress),
+        TValue.From<TGXIp6SetupBoxed1>(FMulticastIPAddress),
+        TValue.From<TGXIp6SetupBoxed1>(FGatewayIPAddress), TValue.From<TIdIPv6Address>(FPrimaryDNSAddress), TValue.From<TIdIPv6Address>(FSecondaryDNSAddress),
+        FTrafficClass, TValue.From<TGXIp6SetupBoxed2>(FNeighborDiscoverySetup));
 end;
 
 function TGXDLMSIp6Setup.GetAttributeIndexToRead(All: Boolean): TArray<Integer>;
@@ -218,11 +237,11 @@ var
 begin
   if e.Index = 1 then
   begin
-    Result := TValue.From(TGXDLMSObject.GetLogicalName(FLogicalName));
+    Result := TValue.From<TBytes>(TGXDLMSObject.GetLogicalName(FLogicalName));
   end
   else if e.Index = 2 then
   begin
-    Result := TValue.From(TGXDLMSObject.GetLogicalName(FDataLinkLayerReference));
+    Result := TValue.From<TBytes>(TGXDLMSObject.GetLogicalName(FDataLinkLayerReference));
   end
   else if e.Index = 3 then
   begin
@@ -243,10 +262,10 @@ begin
         TGXCommon.SetObjectCount(Length(FUnicastIPAddress), data);
         for s in FUnicastIPAddress do
         begin
-          TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From(AddressToBytes(s)));
+          TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From<TBytes>(AddressToBytes(s)));
         end;
       end;
-      Result := TValue.From(data.ToArray());
+      Result := TValue.From<TBytes>(data.ToArray());
     finally
       data.Free;
     end;
@@ -266,10 +285,10 @@ begin
         TGXCommon.SetObjectCount(Length(FMulticastIPAddress), data);
         for s in FMulticastIPAddress do
         begin
-          TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From(AddressToBytes(s)));
+          TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From<TBytes>(AddressToBytes(s)));
         end;
       end;
-      Result := TValue.From(data.ToArray());
+      Result := TValue.From<TBytes>(data.ToArray());
     finally
       data.Free;
     end;
@@ -289,21 +308,21 @@ begin
         TGXCommon.SetObjectCount(Length(FGatewayIPAddress), data);
         for s in FGatewayIPAddress do
         begin
-          TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From(AddressToBytes(s)));
+          TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From<TBytes>(AddressToBytes(s)));
         end;
       end;
-      Result := TValue.From(data.ToArray());
+      Result := TValue.From<TBytes>(data.ToArray());
     finally
       data.Free;
     end;
   end
   else if e.Index = 7 then
   begin
-    Result := TValue.From(AddressToBytes(FPrimaryDNSAddress));
+    Result := TValue.From<TBytes>(AddressToBytes(FPrimaryDNSAddress));
   end
   else if e.Index = 8 then
   begin
-    Result := TValue.From(AddressToBytes(FSecondaryDNSAddress));
+    Result := TValue.From<TBytes>(AddressToBytes(FSecondaryDNSAddress));
   end
   else if e.Index = 9 then
   begin
@@ -329,7 +348,7 @@ begin
             TGXCommon.SetData(data, TDataType.dtUInt32, it.SendPeriod);
         end;
       end;
-      Result := TValue.From(data.ToArray());
+      Result := TValue.From<TBytes>(data.ToArray());
     finally
       data.Free;
     end;
@@ -348,7 +367,7 @@ begin
   try
     if Not AList.IsEmpty Then
     begin
-      for it in AList.AsType<TArray<TValue>> do
+      for it in AList.AsType<TGXValueArray>() do
       begin
         BytesToIPv6(TIdBytes(it.AsType<TBytes>()), tmp);
         data.Add(tmp);
@@ -410,12 +429,12 @@ begin
     try
     if Not e.Value.IsEmpty Then
     begin
-      for it in e.Value.AsType<TArray<TValue>> do
+      for it in e.Value.AsType<TGXValueArray>() do
       begin
         item := TGXNeighborDiscoverySetup.Create();
-        item.MaxRetry := it.AsType<TArray<TValue>>()[0].AsInteger();
-        item.RetryWaitTime := it.AsType<TArray<TValue>>()[1].AsInteger();
-        item.SendPeriod := it.AsType<TArray<TValue>>()[2].AsInteger();
+        item.MaxRetry := it.AsType<TGXValueArray>()[0].AsInteger();
+        item.RetryWaitTime := it.AsType<TGXValueArray>()[1].AsInteger();
+        item.SendPeriod := it.AsType<TGXValueArray>()[2].AsInteger();
         list.Add(item);
       end
     end;

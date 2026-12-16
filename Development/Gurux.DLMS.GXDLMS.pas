@@ -1,47 +1,42 @@
-//
-// --------------------------------------------------------------------------
-//  Gurux Ltd
-// 
-//
-//
-// Filename:        $HeadURL$
-//
-// Version:         $Revision$,
-//                  $Date$
-//                  $Author$
-//
-// Copyright (c) Gurux Ltd
-//
-//---------------------------------------------------------------------------
-//
-//  DESCRIPTION
-//
-// This file is a part of Gurux Device Framework.
-//
-// Gurux Device Framework is Open Source software; you can redistribute it
-// and/or modify it under the terms of the GNU General Public License 
-// as published by the Free Software Foundation; version 2 of the License.
-// Gurux Device Framework is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of 
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. 
-// See the GNU General Public License for more details.
-//
-// This code is licensed under the GNU General Public License v2. 
-// Full text may be retrieved at http://www.gnu.org/licenses/gpl-2.0.txt
-//---------------------------------------------------------------------------
+{ --------------------------------------------------------------------------
+  Gurux Ltd
+
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
 
 unit Gurux.DLMS.GXDLMS;
 
 interface
 
-uses SysUtils, Rtti, Math,
+uses Gurux.DLMS.SecuritySuite, SysUtils, Rtti, Math,
 Gurux.DLMS.DataType, Gurux.DLMS.ObjectType, Gurux.DLMS.Authentication,
 Gurux.DLMS.Priority, Gurux.DLMS.ServiceClass, Gurux.DLMS.InterfaceType,
 Gurux.DLMS.GXHdlcSettings, Gurux.DLMS.RequestTypes, Gurux.DLMS.Command,
 Gurux.DLMS.GXDLMSException, GXCommon, GXFCS16,
 Gurux.DLMS.ServiceError, Gurux.DLMS.StateError,
 Gurux.DLMS.ActionType,
-System.Variants,
+Variants,
 Gurux.DLMS.Security,
 Gurux.DLMS.GXCiphering,
 Gurux.DLMS.GXDLMSChippering,
@@ -51,8 +46,8 @@ Gurux.DLMS.ErrorCode,
 Gurux.DLMS.GXDLMSLNParameters,
 Gurux.DLMS.GXDLMSConverter,
 Gurux.DLMS.Conformance,
-System.Types,
-System.Generics.Collections,
+Types,
+Generics.Collections,
 Gurux.DLMS.GXDLMSSNParameters,
 Gurux.DLMS.VariableAccessSpecification,
 Gurux.DLMS.Objects.SingleReadResponse,
@@ -73,7 +68,8 @@ Gurux.DLMS.Enums.ExceptionStateError,
 Gurux.DLMS.Enums.ExceptionServiceError,
 Gurux.DLMS.GXDLMSExceptionResponse,
 Gurux.DLMS.PlcDataLinkData,
-Gurux.DLMS.Plc.Enums.PlcMacSubframes;
+Gurux.DLMS.Plc.Enums.PlcMacSubframes,
+  Gurux.DLMS.Compatibility;
 
 const
   CIPHERING_HEADER_SIZE = 7 + 12 + 3;
@@ -367,11 +363,11 @@ begin
     tp := obj.GetDataType(index);
     if tp = TDataType.dtArray Then
     begin
-      if value.IsType<TBytes> Then
+      if (value.IsType<TBytes>()) Then
       begin
         if tp <> TDataType.dtOctetString Then
         begin
-          bb.SetArray(value.AsType<TBytes>);
+          bb.SetArray(value.AsType<TBytes>());
           Exit;
         end;
       end;
@@ -385,12 +381,12 @@ begin
           if tp = TDataType.dtDateTime Then
             tp := TDataType.dtOctetString;
       end
-      else if value.IsType<String> and (tp = TDataType.dtOctetString) Then
+      else if (value.IsType<String>()) and (tp = TDataType.dtOctetString) Then
       begin
           ui := obj.GetUIDataType(index);
           if ui = TDataType.dtString Then
           begin
-            TGXCommon.SetData(bb, tp, TValue.From(value.ToString.ToCharArray));
+            TGXCommon.SetData(bb, tp, TValue.From<TGXCharArray>(value.ToString.ToCharArray));
             Exit;
           end;
       end;
@@ -1206,7 +1202,7 @@ begin
     begin
       len := frameSize;
       // More data to left.
-      bb.SetUInt8($A8 or ((len shr 8) and $7));
+      bb.SetUInt8($A8 or (((7 + Length(primaryAddress) + Length(secondaryAddress) + len) shr 8) and $7));
     end;
     // Frame len.
     if (len = 0) Then
@@ -1358,7 +1354,7 @@ begin
         padLen := padLen - 1;
     end;
     //Checksum.
-    crc := TGXFCS16.CountFCS24(bb.GetData(), 2, bb.Size - 2 - padLen);
+    crc := TGXFCS16.CountFcs24Value(bb.GetData(), 2, bb.Size - 2 - padLen);
     bb.SetUInt8(crc shr 16);
     bb.SetUInt16(crc);
     //Add NC
@@ -1905,7 +1901,7 @@ begin
       end;
     values := TList<TValue>.Create();
     if reply.Value.IsArray and (reply.Value.GetArrayLength <> 0) Then
-      values.AddRange(reply.Value.AsType<TArray<TValue>>);
+      values.AddRange(reply.Value.AsType<TGXValueArray>());
     reply.Value := Nil;
   end;
   if reply.Xml <> Nil Then
@@ -2004,7 +2000,7 @@ begin
       Exit;
     end;
     if values <> Nil Then
-      reply.Value := TValue.From(values.toArray());
+      reply.Value := TValue.From<TGXValueArray>(values.toArray());
     Result := cnt = 1;
   finally
     FreeAndNil(values);
@@ -2099,8 +2095,7 @@ begin
           data.Xml.AppendEndTag(TCommand.ReadResponse, LONGWORD(TSingleReadResponse.Data));
         end;
         data.Xml.AppendEndTag(LONGWORD(TTranslatorTags.ReturnParameters));
-        if data.Xml.OutputType = TTranslatorOutputType.StandardXml Then
-          data.Xml.AppendEndTag(LONGWORD(TSingleReadResponse.Data));
+
     end;
   end;
   end
@@ -2115,6 +2110,12 @@ else if (t = 4) Then
   raise EArgumentException.Create('Invalid TCommand.')
 else
   raise EArgumentException.Create('Invalid TCommand.');
+  if data.Xml <> nil then
+  begin
+    if data.Xml.OutputType = TTranslatorOutputType.StandardXml then data.Xml.AppendEndTag(Ord(TTranslatorTags.SingleResponse));
+    data.Xml.AppendEndTag(TCommand.MethodResponse, t);
+    data.Xml.AppendEndTag(Ord(TCommand.MethodResponse));
+  end;
 end;
 
 // Handle push and get data from block and/or update error status.
@@ -2170,7 +2171,7 @@ begin
   begin
       SetLength(tmp, len);
       reply.Data.Get(tmp);
-      tm := TGXCommon.ChangeType(tmp, TDataType.dtDateTime).AsType<TGXDateTime>;
+      tm := TGXCommon.ChangeType(tmp, TDataType.dtDateTime).AsType<TGXDateTime>();
       reply.Time := tm.LocalTime;
       FreeAndNil(tm);
   end;
@@ -2274,10 +2275,10 @@ start := reply.Data.Position - 1;
       finally
         FreeAndNil(tmp2);
       end;
-      reply.Time := ret.AsType<TGXDateTime>.LocalTime;
+      reply.Time := ret.AsType<TGXDateTime>().LocalTime;
     finally
-      if ret.IsType<TGXDateTime> then
-        ret.AsType<TGXDateTime>.Free;
+      if (ret.IsType<TGXDateTime>()) then
+        ret.AsType<TGXDateTime>().Free;
       info.Free;
     end;
   end;
@@ -2364,7 +2365,7 @@ begin
       data.Xml.AppendLine(LONGWORD(TTranslatorTags.BlockNumber), '', data.Xml.IntegerToHex(number, 8));
     end;
   end
-  else if t = TSetResponseType.srWithList Then
+  else if (t = TSetResponseType.srWithList) or (t = TSetResponseType.srLastDataBlockWithList) Then
   begin
     cnt := TGXCommon.GetObjectCount(data.Data);
     if data.Xml <> Nil Then
@@ -2377,6 +2378,11 @@ begin
             TGXDLMSTranslator.ErrorCodeToString(data.Xml.OutputType, TErrorCode(data.Error)));
       end;
       data.Xml.AppendEndTag(LONGWORD(TTranslatorTags.Result));
+      if t = TSetResponseType.srLastDataBlockWithList then
+        data.Xml.AppendLine(Ord(TTranslatorTags.BlockNumber), '',
+          data.Xml.IntegerToHex(data.Data.GetUInt32, 8, False));
+      if data.Data.Available <> 0 then
+        raise EArgumentException.Create('Trailing SET response data.');
     end
     else
       for pos := 1 to cnt do
@@ -2401,12 +2407,21 @@ var
   pos, ret, cnt: Integer;
 begin
   cnt := TGXCommon.getObjectCount(data.Data);
+  if data.Xml <> nil then
+    data.Xml.AppendStartTag(Ord(TCommand.WriteResponse), 'Qty', data.Xml.IntegerToHex(cnt, 2), False);
   for pos := 0 to cnt - 1 do
   begin
     ret := data.Data.GetUInt8();
     if ret <> 0 Then
       data.Error := data.Data.GetUInt8();
+    if data.Xml <> nil then
+    begin
+      if ret = 0 then data.Xml.AppendLine('<Ok />')
+      else data.Xml.AppendLine(Ord(TTranslatorTags.DataAccessError), '',
+        TGXDLMSTranslator.ErrorCodeToString(data.Xml.OutputType, TErrorCode(data.Error)));
+    end;
   end;
+  if data.Xml <> nil then data.Xml.AppendEndTag(Ord(TCommand.WriteResponse));
 end;
 
 // Handle get response with list.
@@ -2436,6 +2451,17 @@ begin
         reply.Error := reply.Data.GetUInt8()
       else
       begin
+        if reply.Xml <> nil then
+        begin
+          reply.Xml.AppendStartTag(Ord(TTranslatorTags.Data));
+          di := TGXDataInfo.Create;
+          try
+            di.Xml := reply.Xml;
+            TGXCommon.GetData(reply.Data, di);
+          finally di.Free; end;
+          reply.Xml.AppendEndTag(Ord(TTranslatorTags.Data));
+          Continue;
+        end;
         reply.Value := Nil;
         reply.ReadPosition := reply.Data.Position;
         GetValueFromData(settings, reply);
@@ -2446,8 +2472,11 @@ begin
           values.Add(reply.Value);
         reply.Value := Nil;
       end;
+      if (ch <> 0) and (reply.Xml <> nil) then
+        reply.Xml.AppendLine(Ord(TTranslatorTags.DataAccessError), '',
+          TGXDLMSTranslator.ErrorCodeToString(reply.Xml.OutputType, TErrorCode(reply.Error)));
     end;
-    reply.Value := TValue.From(values.ToArray());
+    reply.Value := TValue.From<TGXValueArray>(values.ToArray());
   finally
     FreeAndNil(values);
   end;
@@ -2665,6 +2694,18 @@ begin
     bn := data.Data.GetUInt16();
     //Block number acknowledged.
     bna := data.Data.GetUInt16();
+    if data.Xml <> nil then
+    begin
+      data.Xml.AppendStartTag(Ord(TCommand.GeneralBlockTransfer));
+      data.Xml.AppendLine(Ord(TTranslatorTags.BlockControl), '', data.Xml.IntegerToHex(ch, 2));
+      data.Xml.AppendLine(Ord(TTranslatorTags.BlockNumber), '', data.Xml.IntegerToHex(bn, 4));
+      data.Xml.AppendLine(Ord(TTranslatorTags.BlockNumberAck), '', data.Xml.IntegerToHex(bna, 4));
+      len := TGXCommon.GetObjectCount(data.Data);
+      if len > data.Data.Available then raise EArgumentException.Create('Incomplete block data.');
+      data.Xml.AppendLine(Ord(TTranslatorTags.BlockData), '', data.Data.ToHex(True, data.Data.Position, len));
+      data.Xml.AppendEndTag(Ord(TCommand.GeneralBlockTransfer));
+      Exit;
+    end;
     if data.Xml = Nil Then
     begin
         // Remove existing data when first block is received.
@@ -2755,7 +2796,7 @@ begin
         TCommand.AccessResponse:
           HandleAccessResponse(settings, data);
         TCommand.GeneralBlockTransfer:
-          HandleGbt(settings, data);
+          if (data.Xml <> nil) or not settings.IsServer then HandleGbt(settings, data);
         TCommand.AARQ, TCommand.AARE:
             // This is parsed later.
             data.Data.Position := (data.Data.Position - 1);
@@ -2767,6 +2808,7 @@ begin
             HandleConfirmedServiceError(data);
         TCommand.ExceptionResponse:
             HandleExceptionResponse(data);
+        TCommand.AccessRequest,
         TCommand.GetRequest,
         TCommand.ReadRequest,
         TCommand.WriteRequest,
@@ -2779,7 +2821,8 @@ begin
             //Do nothing.
           end;
         TCommand.GloReadRequest, TCommand.GloWriteRequest, TCommand.GloGetRequest,
-        TCommand.GloSetRequest, TCommand.GloMethodRequest:
+        TCommand.GloSetRequest, TCommand.GloMethodRequest,
+        TCommand.DedGetRequest, TCommand.DedSetRequest, TCommand.DedMethodRequest, TCommand.GeneralDedCiphering:
             cmd := TCommand(HandleGloRequest(settings, data, Byte(cmd)));
             // Server handles this.
         TCommand.GloReadResponse,
@@ -2787,7 +2830,6 @@ begin
         TCommand.GloGetResponse,
         TCommand.GloSetResponse,
         TCommand.GloMethodResponse,
-        TCommand.GeneralGloCiphering,
         TCommand.GloEventNotificationRequest:
             HandleGloDedResponse(settings, data, index);
         TCommand.DataNotification:
@@ -2800,8 +2842,14 @@ begin
           begin
           //Client handles this.
           end;
+        TCommand.GeneralGloCiphering:
+          if settings.IsServer then cmd:=TCommand(HandleGloRequest(settings,data,Byte(cmd))) else HandleGloDedResponse(settings,data,index);
         TCommand.GeneralCiphering:
-          HandleGeneralCiphering(settings, data);
+          if settings.IsServer and (settings.Cipher.SecuritySuite=TSecuritySuite.Suite0) then begin
+            // Suite 0 general ciphering uses the security-control/counter packet.
+            data.Data.SetUInt8(data.Data.Position-1,Byte(TCommand.GloGetRequest));
+            cmd:=TCommand(HandleGloRequest(settings,data,Byte(cmd)));
+          end else HandleGeneralCiphering(settings, data);
         TCommand.GatewayRequest,
         TCommand.GatewayResponse:
         begin
@@ -2883,7 +2931,7 @@ begin
         end;
     end;
     // Get data if all data is read or we want to peek data.
-    if ((data.Error = 0) AND ((data.Data.Position <> data.Data.Size)
+    if ((data.Xml = nil) and (data.Error = 0) AND ((data.Data.Position <> data.Data.Size)
             and ((cmd = TCommand.ReadResponse) or (cmd = TCommand.GetResponse)
                     or (cmd = TCommand.MethodResponse))
             and ((data.MoreData = TRequestTypes.rtNone) or data.Peek))) Then
@@ -2901,7 +2949,7 @@ begin
   value := Nil;
   if (error = TExceptionServiceError.InvocationCounterError) and (data.Data.Available > 3) Then
   begin
-    value := TValue.From(data.Data.GetUInt32());
+    value := TValue.From<UInt32>(data.Data.GetUInt32());
   end;
   if data.Xml <> Nil Then
   begin
@@ -2969,6 +3017,7 @@ begin
 end;
 
 class function TGXDLMS.HandleGloRequest(settings: TGXDLMSSettings; data: TGXReplyData; cmd: Byte) : Integer;
+var P: TAesGcmParameter; Key: TBytes;
 begin
   if settings.Cipher = Nil Then
     raise EArgumentException.Create('Secure connection is not supported.');
@@ -2977,8 +3026,18 @@ begin
   // If all frames are read.
   if Integer(data.MoreData) and Integer(TRequestTypes.rtFrame) = 0 Then
   begin
+    data.CipheredCommand:=TCommand(cmd);
     data.Data.Position := (data.Data.Position - 1);
-    settings.Cipher.Decrypt(settings.SourceSystemTitle, settings.Cipher.BlockCipherKey, data.Data);
+    Key:=settings.Cipher.BlockCipherKey;
+    if TCommand(cmd) in [TCommand.DedGetRequest,TCommand.DedSetRequest,TCommand.DedMethodRequest,TCommand.GeneralDedCiphering] then Key:=settings.Cipher.DedicatedKey;
+    P:=settings.Cipher.Decrypt(settings.SourceSystemTitle, Key, data.Data);
+    try
+      if (P.InvocationCounter<settings.ExpectedInvocationCounter) or (P.InvocationCounter=High(UInt32)) or
+         (P.Security<>settings.Cipher.Security) or (P.SecuritySuite<>settings.Cipher.SecuritySuite) or
+         (Length(P.SystemTitle)<>Length(settings.SourceSystemTitle)) or
+         not CompareMem(Pointer(P.SystemTitle),Pointer(settings.SourceSystemTitle),Length(P.SystemTitle)) then raise ESecurityError.Create('Cipher replay or security policy mismatch');
+      settings.ExpectedInvocationCounter:=P.InvocationCounter+1;
+    finally P.Free; end;
     // Get command.
     Result := data.Data.GetUInt8();
     data.Command := TCommand(Result);
@@ -3094,7 +3153,7 @@ var
 begin
   info := TGXDataInfo.Create();
   try
-    if Not reply.Value.IsEmpty and reply.Value.IsType<TArray<TValue>> Then
+    if Not reply.Value.IsEmpty and (reply.Value.IsType<TGXValueArray>()) Then
     begin
       info.&Type := TDataType.dtArray;
       info.Count := reply.TotalCount;
@@ -3123,9 +3182,9 @@ begin
             begin
               list := TList<TValue>.Create;
               try
-                list.AddRange(reply.Value.AsType<TArray<TValue>>);
-                list.AddRange(value.AsType<TArray<TValue>>);
-                reply.Value := TValue.From(list.ToArray());
+                list.AddRange(reply.Value.AsType<TGXValueArray>());
+                list.AddRange(value.AsType<TGXValueArray>());
+                reply.Value := TValue.From<TGXValueArray>(list.ToArray());
               finally
                 FreeAndNil(list);
               end;

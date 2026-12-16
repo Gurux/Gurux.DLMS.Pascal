@@ -1,34 +1,29 @@
-//
-// --------------------------------------------------------------------------
-//  Gurux Ltd
-//
-//
-//
-// Filename:        $HeadURL$
-//
-// Version:         $Revision$,
-//                  $Date$
-//                  $Author$
-//
-// Copyright (c) Gurux Ltd
-//
-//---------------------------------------------------------------------------
-//
-//  DESCRIPTION
-//
-// This file is a part of Gurux Device Framework.
-//
-// Gurux Device Framework is Open Source software; you can redistribute it
-// and/or modify it under the terms of the GNU General Public License
-// as published by the Free Software Foundation; version 2 of the License.
-// Gurux Device Framework is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-// See the GNU General Public License for more details.
-//
-// This code is licensed under the GNU General Public License v2.
-// Full text may be retrieved at http://www.gnu.org/licenses/gpl-2.0.txt
-//---------------------------------------------------------------------------
+{ --------------------------------------------------------------------------
+  Gurux Ltd
+
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
 
 unit Gurux.DLMS.Objects.GXDLMSAccount;
 
@@ -37,7 +32,7 @@ interface
 uses GXCommon,
 SysUtils,
 Rtti,
-System.Generics.Collections,
+Generics.Collections,
 Gurux.DLMS.ObjectType,
 Gurux.DLMS.DataType,
 Gurux.DLMS.GXDLMSObject,
@@ -51,7 +46,8 @@ Gurux.DLMS.GXTokenGatewayConfiguration,
 Gurux.DLMS.CreditCollectionConfiguration,
 Gurux.DLMS.GXBitString,
 Gurux.DLMS.GXCurrency,
-Gurux.DLMS.Currency;
+Gurux.DLMS.Currency,
+  Gurux.DLMS.Compatibility;
 
 type
 TGXDLMSAccount = class(TGXDLMSObject)
@@ -117,7 +113,7 @@ private
 
   constructor Create; overload;
   constructor Create(ln: string); overload;
-  constructor Create(ln: string; sn: System.UInt16); overload;
+  constructor Create(ln: string; sn: UInt16); overload;
   destructor Destroy; override;
    {
    * Payment mode.
@@ -277,7 +273,7 @@ begin
   Create(ln, 0);
 end;
 
-constructor TGXDLMSAccount.Create(ln: string; sn: System.UInt16);
+constructor TGXDLMSAccount.Create(ln: string; sn: UInt16);
 begin
   inherited Create(TObjectType.otAccount, ln, sn);
   FCurrency := TGXCurrency.Create();
@@ -302,7 +298,7 @@ end;
 function TGXDLMSAccount.GetValues() : TArray<TValue>;
 begin
   Result := TArray<TValue>.Create(FLogicalName,
-  TValue.From(TArray<TValue>.Create(Integer(FPaymentMode), Integer(FAccountStatus))),
+  TValue.From<TGXValueArray>(TArray<TValue>.Create(Integer(FPaymentMode), Integer(FAccountStatus))),
   FCurrentCreditInUse,
   Integer(FCurrentCreditStatus), FAvailableCredit, FAmountToClear, FClearanceThreshold,
   FAggregatedDebt, FCreditReferences, FChargeReferences, FCreditChargeConfigurations,
@@ -446,7 +442,7 @@ var
 begin
   index := e.Index;
   case index of
-  1: Result := TValue.From(TGXDLMSObject.GetLogicalName(FLogicalName));
+  1: Result := TValue.From<TBytes>(TGXDLMSObject.GetLogicalName(FLogicalName));
   2:
     begin
       bb:= TGXByteBuffer.Create();
@@ -457,7 +453,7 @@ begin
         bb.SetUInt8(Integer(FAccountStatus));
         bb.SetUInt8(Integer(TDataType.dtEnum));
         bb.SetUInt8(Integer(FPaymentMode));
-        Result:= TValue.From(bb.ToArray());
+        Result:= TValue.From<TBytes>(bb.ToArray());
       finally
         FreeAndNil(bb);
       end;
@@ -480,7 +476,7 @@ begin
           bb.SetUInt8(6);
           bb.SetArray(TGXDLMSObject.GetLogicalName(str));
         end;
-        Result:= TValue.From(bb.ToArray());
+        Result:= TValue.From<TBytes>(bb.ToArray());
       finally
         FreeAndNil(bb);
       end;
@@ -497,7 +493,7 @@ begin
           bb.SetUInt8(6);
           bb.SetArray(TGXDLMSObject.GetLogicalName(str));
         end;
-        Result:= TValue.From(bb.ToArray());
+        Result:= TValue.From<TBytes>(bb.ToArray());
       finally
       FreeAndNil(bb);
       end;
@@ -520,7 +516,7 @@ begin
         bb.SetArray(TGXDLMSObject.GetLogicalName(it.ChargeReference));
         TGXCommon.SetData(bb, TDataType.dtBITSTRING, TGXBitString.ToBitString(BYTE(it.CollectionConfiguration), 3));
       end;
-      Result:= TValue.From(bb.ToArray());
+      Result:= TValue.From<TBytes>(bb.ToArray());
     finally
       FreeAndNil(bb);
     end;
@@ -541,7 +537,7 @@ begin
         bb.SetUInt8(Integer(TDataType.dtUINT8));
         bb.SetUInt8(it2.TokenProportion);
       end;
-      Result:= TValue.From(bb.ToArray());
+      Result:= TValue.From<TBytes>(bb.ToArray());
     finally
       FreeAndNil(bb);
     end;
@@ -557,7 +553,7 @@ begin
       TGXCommon.SetData(bb, TDataType.dtStringUtf8, currency.Name);
       TGXCommon.SetData(bb, TDataType.dtInt8, currency.Scale);
       TGXCommon.SetData(bb, TDataType.dtEnum, Integer(currency.&Unit));
-      Result:= TValue.From(bb.ToArray());
+      Result:= TValue.From<TBytes>(bb.ToArray());
     finally
       FreeAndNil(bb);
     end;
@@ -581,8 +577,8 @@ begin
   1: FLogicalName := TGXCommon.ToLogicalName(e.Value);
   2:
   begin
-    FAccountStatus := TAccountStatus(e.Value.GetArrayElement(0).AsType<TValue>.AsInteger);
-    FPaymentMode := TPaymentMode(e.Value.GetArrayElement(1).AsType<TValue>.AsInteger);
+    FAccountStatus := TAccountStatus(e.Value.GetArrayElement(0).AsType<TValue>().AsInteger);
+    FPaymentMode := TPaymentMode(e.Value.GetArrayElement(1).AsType<TValue>().AsInteger);
   end;
   3: FCurrentCreditInUse := Integer(e.Value.AsInteger);
   4:
@@ -596,7 +592,7 @@ begin
     FCreditReferences.Clear();
     if Not e.Value.IsEmpty Then
     begin
-      for it in e.Value.AsType<TArray<TValue>> do
+      for it in e.Value.AsType<TGXValueArray>() do
         FCreditReferences.Add(TGXCommon.ToLogicalName(it));
     end;
   end;
@@ -605,8 +601,8 @@ begin
     FChargeReferences.Clear();
     if Not e.Value.IsEmpty Then
     begin
-      for it in e.Value.AsType<TArray<TValue>> do
-        FChargeReferences.Add(TGXDLMSObject.ToLogicalName(it.AsType<TBytes>));
+      for it in e.Value.AsType<TGXValueArray>() do
+        FChargeReferences.Add(TGXDLMSObject.ToLogicalName(it.AsType<TBytes>()));
     end;
   end;
   11:
@@ -614,13 +610,13 @@ begin
     FCreditChargeConfigurations.Clear();
     if Not e.Value.IsEmpty Then
     begin
-      for it in e.Value.AsType<TArray<TValue>> do
+      for it in e.Value.AsType<TGXValueArray>() do
       begin
         item := TGXCreditChargeConfiguration.Create();
         try
-          item.CreditReference :=  TGXDLMSObject.ToLogicalName(it.GetArrayElement(0).AsType<TValue>.AsType<TBytes>);
-          item.ChargeReference :=  TGXDLMSObject.ToLogicalName(it.GetArrayElement(1).AsType<TValue>.AsType<TBytes>);
-          item.CollectionConfiguration := TCreditCollectionConfiguration(it.GetArrayElement(2).AsType<TValue>.AsType<TGXBitString>().AsInteger());
+          item.CreditReference :=  TGXDLMSObject.ToLogicalName(it.GetArrayElement(0).AsType<TValue>().AsType<TBytes>());
+          item.ChargeReference :=  TGXDLMSObject.ToLogicalName(it.GetArrayElement(1).AsType<TValue>().AsType<TBytes>());
+          item.CollectionConfiguration := TCreditCollectionConfiguration(it.GetArrayElement(2).AsType<TValue>().AsType<TGXBitString>().AsInteger());
         except
           item.Free;
           raise;
@@ -633,12 +629,12 @@ begin
   begin
   FTokenGatewayConfigurations.Clear();
   if Not e.Value.IsEmpty Then
-    for it in e.Value.AsType<TArray<TValue>> do
+    for it in e.Value.AsType<TGXValueArray>() do
     begin
       item2 := TGXTokenGatewayConfiguration.Create();
       try
-        item2.CreditReference := TGXDLMSObject.ToLogicalName(it.GetArrayElement(0).AsType<TValue>.AsType<TBytes>);
-        item2.TokenProportion := it.GetArrayElement(1).AsType<TValue>.AsInteger;
+        item2.CreditReference := TGXDLMSObject.ToLogicalName(it.GetArrayElement(0).AsType<TValue>().AsType<TBytes>());
+        item2.TokenProportion := it.GetArrayElement(1).AsType<TValue>().AsInteger;
       except
         item2.Free;
         raise;
@@ -655,9 +651,9 @@ begin
     end
     else
     begin
-      if e.Value.IsType<TBytes> Then
-        e.Value := TGXCommon.ChangeType(e.Value.AsType<TBytes>, TDataType.dtDateTime);
-      FAccountActivationTime := e.Value.AsType<TGXDateTime>;
+      if (e.Value.IsType<TBytes>()) Then
+        e.Value := TGXCommon.ChangeType(e.Value.AsType<TBytes>(), TDataType.dtDateTime);
+      FAccountActivationTime := e.Value.AsType<TGXDateTime>();
     end;
   end;
   14:
@@ -669,16 +665,16 @@ begin
     end
     else
     begin
-      if e.Value.IsType<TBytes> Then
-        e.Value := TGXCommon.ChangeType(e.Value.AsType<TBytes>, TDataType.dtDateTime);
-      FAccountClosureTime := e.Value.AsType<TGXDateTime>;
+      if (e.Value.IsType<TBytes>()) Then
+        e.Value := TGXCommon.ChangeType(e.Value.AsType<TBytes>(), TDataType.dtDateTime);
+      FAccountClosureTime := e.Value.AsType<TGXDateTime>();
     end;
   end;
   15:
   begin
-    Currency.Name := e.Value.GetArrayElement(0).AsType<TValue>.AsString;
-    Currency.Scale :=  e.Value.GetArrayElement(1).AsType<TValue>.AsInteger;
-    Currency.&Unit := TCurrency(e.Value.GetArrayElement(2).AsType<TValue>.AsInteger);
+    Currency.Name := e.Value.GetArrayElement(0).AsType<TValue>().AsString;
+    Currency.Scale :=  e.Value.GetArrayElement(1).AsType<TValue>().AsInteger;
+    Currency.&Unit := TCurrency(e.Value.GetArrayElement(2).AsType<TValue>().AsInteger);
   end;
   16: FLowCreditThreshold := e.Value.AsInteger;
   17: FNextCreditAvailableThreshold := e.Value.AsInteger;

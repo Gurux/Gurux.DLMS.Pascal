@@ -42,7 +42,9 @@ TSecuritySuite =
     // Security suite zero is used.
     Suite0 = 0,
     // Security Suite one is used.
-    Suite1 = 1
+    Suite1 = 1,
+    // Security suite two is used.
+    Suite2 = 2
 );
 
 implementation

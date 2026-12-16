@@ -1,34 +1,29 @@
-//
-// --------------------------------------------------------------------------
-//  Gurux Ltd
-//
-//
-//
-// Filename:        $HeadURL$
-//
-// Version:         $Revision$,
-//                  $Date$
-//                  $Author$
-//
-// Copyright (c) Gurux Ltd
-//
-//---------------------------------------------------------------------------
-//
-//  DESCRIPTION
-//
-// This file is a part of Gurux Device Framework.
-//
-// Gurux Device Framework is Open Source software; you can redistribute it
-// and/or modify it under the terms of the GNU General Public License
-// as published by the Free Software Foundation; version 2 of the License.
-// Gurux Device Framework is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-// See the GNU General Public License for more details.
-//
-// This code is licensed under the GNU General Public License v2.
-// Full text may be retrieved at http://www.gnu.org/licenses/gpl-2.0.txt
-//---------------------------------------------------------------------------
+{ --------------------------------------------------------------------------
+  Gurux Ltd
+
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
 
 unit TranslatorStandardTags;
 
@@ -350,7 +345,7 @@ uses Gurux.DLMS.GXDLMS;
     list.Add(DATA_TYPE_OFFSET + WORD(TDataType.dtDateTime), 'date-time');
     list.Add(DATA_TYPE_OFFSET + WORD(TDataType.dtEnum), 'enum');
     list.Add(DATA_TYPE_OFFSET + WORD(TDataType.dtFloat32), 'float32');
-    list.Add(DATA_TYPE_OFFSET + WORD(TDataType.dtFloat64), 'float64,');
+    list.Add(DATA_TYPE_OFFSET + WORD(TDataType.dtFloat64), 'float64');
     list.Add(DATA_TYPE_OFFSET + WORD(TDataType.dtInt16), 'long');
     list.Add(DATA_TYPE_OFFSET + WORD(TDataType.dtInt32), 'double-long');
     list.Add(DATA_TYPE_OFFSET + WORD(TDataType.dtInt64), 'long64');
@@ -360,6 +355,12 @@ uses Gurux.DLMS.GXDLMS;
     list.Add(DATA_TYPE_OFFSET + WORD(TDataType.dtStringUTF8), 'utf8-string');
     list.Add(DATA_TYPE_OFFSET + WORD(TDataType.dtStructure), 'structure');
     list.Add(DATA_TYPE_OFFSET + WORD(TDataType.dtTime), 'time');
+  list.Add(DATA_TYPE_OFFSET + 28, 'integer-delta');
+  list.Add(DATA_TYPE_OFFSET + 29, 'long-integer-delta');
+  list.Add(DATA_TYPE_OFFSET + 30, 'double-long-integer-delta');
+  list.Add(DATA_TYPE_OFFSET + 31, 'unsigned-delta');
+  list.Add(DATA_TYPE_OFFSET + 32, 'long-unsigned-delta');
+  list.Add(DATA_TYPE_OFFSET + 33, 'double-long-unsigned-delta');
     list.Add(DATA_TYPE_OFFSET + WORD(TDataType.dtUInt16), 'long-unsigned');
     list.Add(DATA_TYPE_OFFSET + WORD(TDataType.dtUInt32), 'double-long-unsigned');
     list.Add(DATA_TYPE_OFFSET + WORD(TDataType.dtUInt64), 'long64-unsigned');
@@ -881,8 +882,8 @@ end;
 class function TTranslatorStandardTags.StateErrorToString(value: TExceptionStateError): string;
 begin
   case value of
-  TExceptionStateError.ServiceNotAllowed: Result := 'ServiceNotAllowed';
-  TExceptionStateError.ServiceUnknown: Result := 'ServiceUnknown';
+  TExceptionStateError.ServiceNotAllowed: Result := 'service-not-allowed';
+  TExceptionStateError.ServiceUnknown: Result := 'service-unknown';
   else raise EArgumentException.Create('TExceptionStateError is invalid.');
   end;
 end;
@@ -890,12 +891,12 @@ end;
 class function TTranslatorStandardTags.ExceptionServiceErrorToString(value: TExceptionServiceError): string;
 begin
   case value of
-  TExceptionServiceError.OperationNotPossible: Result := 'OperationNotPossible';
-  TExceptionServiceError.ServiceNotSupported: Result := 'ServiceNotSupported';
-  TExceptionServiceError.OtherReason: Result := 'OtherReason';
-  TExceptionServiceError.PduTooLong: Result := 'PduTooLong';
-  TExceptionServiceError.DecipheringError: Result := 'DecipheringError';
-  TExceptionServiceError.InvocationCounterError: Result := 'InvocationCounterError';
+  TExceptionServiceError.OperationNotPossible: Result := 'operation-not-possible';
+  TExceptionServiceError.ServiceNotSupported: Result := 'service-not-supported';
+  TExceptionServiceError.OtherReason: Result := 'other-reason';
+  TExceptionServiceError.PduTooLong: Result := 'pdu-too-long';
+  TExceptionServiceError.DecipheringError: Result := 'deciphering-error';
+  TExceptionServiceError.InvocationCounterError: Result := 'invocation-counter-error';
   else raise EArgumentException.Create('TExceptionStateError is invalid.');
   end;
 end;

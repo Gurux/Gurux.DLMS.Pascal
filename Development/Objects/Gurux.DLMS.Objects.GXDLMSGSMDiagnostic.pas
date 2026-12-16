@@ -1,49 +1,44 @@
-//
-// --------------------------------------------------------------------------
-//  Gurux Ltd
-//
-//
-//
-// Filename:        $HeadURL$
-//
-// Version:         $Revision$,
-//                  $Date$
-//                  $Author$
-//
-// Copyright (c) Gurux Ltd
-//
-//---------------------------------------------------------------------------
-//
-//  DESCRIPTION
-//
-// This file is a part of Gurux Device Framework.
-//
-// Gurux Device Framework is Open Source software; you can redistribute it
-// and/or modify it under the terms of the GNU General Public License
-// as published by the Free Software Foundation; version 2 of the License.
-// Gurux Device Framework is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-// See the GNU General Public License for more details.
-//
-// This code is licensed under the GNU General Public License v2.
-// Full text may be retrieved at http://www.gnu.org/licenses/gpl-2.0.txt
-//---------------------------------------------------------------------------
+{ --------------------------------------------------------------------------
+  Gurux Ltd
+
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
 
 unit Gurux.DLMS.Objects.GXDLMSGSMDiagnostic;
 
 interface
 
-uses
-  GXCommon,
+uses GXCommon,
   SysUtils,
   Rtti,
-  System.Generics.Collections,
+  Generics.Collections,
   Gurux.DLMS.ObjectType,
   Gurux.DLMS.DataType,
   Gurux.DLMS.GXDLMSObject,
   Gurux.DLMS.GXDateTime,
-  GXByteBuffer;
+  GXByteBuffer,
+  Gurux.DLMS.Compatibility;
 
 type
   TRegStatus = ( rsNot, rsRegHome, rsSearching, rsDenied, rsUnknown, rsRoaming );
@@ -120,7 +115,7 @@ type
     public
     constructor Create; overload;
     constructor Create(ln: string); overload;
-    constructor Create(ln: string; sn: System.UInt16); overload;
+    constructor Create(ln: string; sn: UInt16); overload;
     destructor Destroy; override;
 
     property &Operator: String read FOperator write FOperator;
@@ -154,9 +149,10 @@ begin
   Create(ln, 0);
 end;
 
-constructor TGXDLMSGSMDiagnostic.Create(ln: string; sn: System.UInt16);
+constructor TGXDLMSGSMDiagnostic.Create(ln: string; sn: UInt16);
 begin
   inherited Create(TObjectType.otGSMDiagnostic, ln, 0);
+  FCaptureTime:=TGXDateTime.Create(TGXDateTime.MinDateTime);
   FCellInfo := TGXDLMSGSMCellInfo.Create;
   FAdjacentCells := TList<TAdjacentCellInfo>.Create;
   FVersion := 1;
@@ -243,8 +239,8 @@ end;
 
 function TGXDLMSGSMDiagnostic.GetValues: TArray<TValue>;
 begin
-  Result := TArray<TValue>.Create(FLogicalName, FOperator, TValue.From(FStatus),
-    TValue.From(FCSAttachment), TValue.From(FPSStatus),
+  Result := TArray<TValue>.Create(FLogicalName, FOperator, TValue.From<TRegStatus>(FStatus),
+    TValue.From<TCSAttachment>(FCSAttachment), TValue.From<TPSStatus>(FPSStatus),
     FCellInfo, FAdjacentCells, FCaptureTime);
 end;
 
@@ -254,8 +250,8 @@ var
  it: TAdjacentCellInfo;
 begin
   case e.Index Of
-    1: Result := TValue.From(TGXDLMSObject.GetLogicalName(FLogicalName));
-    2: Result := TValue.From(TGXCommon.GetBytes(FOperator));
+    1: Result := TValue.From<TBytes>(TGXDLMSObject.GetLogicalName(FLogicalName));
+    2: Result := TValue.From<TBytes>(TGXCommon.GetBytes(FOperator));
     3: Result := Integer(FStatus);
     4: Result := Integer(FCSAttachment);
     5: Result := Integer(FPSStatus);
@@ -283,7 +279,7 @@ begin
           TGXCommon.SetData(bb, TDataType.dtUInt16, Integer(FCellInfo.MobileNetworkCode));
           TGXCommon.SetData(bb, TDataType.dtUInt32, Integer(FCellInfo.ChannelNumber));
         end;
-        Result := TValue.From(bb.ToArray());
+        Result := TValue.From<TBytes>(bb.ToArray());
       finally
         FreeAndNil(bb);
       end;
@@ -305,7 +301,7 @@ begin
 
           TGXCommon.SetData(bb, TDataType.dtUInt8, it.SignalQuality.FSignalQuality);
         end;
-        Result := TValue.From(bb.ToArray());
+        Result := TValue.From<TBytes>(bb.ToArray());
       finally
         FreeAndNil(bb);
       end;
@@ -344,9 +340,9 @@ begin
   end
   else if e.Index = 6 Then
   begin
-    if (Not e.Value.IsEmpty) and e.Value.IsType<TArray<TValue>>() Then
+    if (Not e.Value.IsEmpty) and (e.Value.IsType<TGXValueArray>()) Then
     begin
-      tmp := e.Value.AsType<TArray<TValue>>();
+      tmp := e.Value.AsType<TGXValueArray>();
       FCellInfo.CellId := tmp[0].AsInteger;
       FCellInfo.LocationId := tmp[1].AsInteger;
       FCellInfo.SignalQuality := tmp[2].AsInteger;
@@ -364,11 +360,11 @@ begin
     FAdjacentCells.Clear;
     if Not e.Value.IsEmpty then
     begin
-      for item in e.Value.AsType<TArray<TValue>> do
+      for item in e.Value.AsType<TGXValueArray>() do
       begin
           it := TAdjacentCellInfo.Create(
-            item.GetArrayElement(0).AsType<TValue>.AsInteger,
-            item.GetArrayElement(1).AsType<TValue>.AsInteger);
+            item.GetArrayElement(0).AsType<TValue>().AsInteger,
+            item.GetArrayElement(1).AsType<TValue>().AsInteger);
           FAdjacentCells.Add(it);
       end;
     end;
@@ -379,9 +375,9 @@ begin
         FCaptureTime := TGXDateTime.Create(TGXDateTime.MinDateTime)
       else
       begin
-        if e.Value.IsType<TBytes> Then
-          e.Value := TGXCommon.ChangeType(e.Value.AsType<TBytes>, TDataType.dtDateTime);
-        FCaptureTime := e.Value.AsType<TGXDateTime>;
+        if (e.Value.IsType<TBytes>()) Then
+          e.Value := TGXCommon.ChangeType(e.Value.AsType<TBytes>(), TDataType.dtDateTime);
+        FCaptureTime := e.Value.AsType<TGXDateTime>();
       end;
   end
   else

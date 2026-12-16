@@ -1,46 +1,42 @@
-//
-// --------------------------------------------------------------------------
-//  Gurux Ltd
-//
-//
-//
-// Filename:        $HeadURL$
-//
-// Version:         $Revision$,
-//                  $Date$
-//                  $Author$
-//
-// Copyright (c) Gurux Ltd
-//
-//---------------------------------------------------------------------------
-//
-//  DESCRIPTION
-//
-// This file is a part of Gurux Device Framework.
-//
-// Gurux Device Framework is Open Source software; you can redistribute it
-// and/or modify it under the terms of the GNU General Public License
-// as published by the Free Software Foundation; version 2 of the License.
-// Gurux Device Framework is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-// See the GNU General Public License for more details.
-//
-// This code is licensed under the GNU General Public License v2.
-// Full text may be retrieved at http://www.gnu.org/licenses/gpl-2.0.txt
-//---------------------------------------------------------------------------
+{ --------------------------------------------------------------------------
+  Gurux Ltd
+
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
 
 unit Gurux.DLMS.Objects.GXDLMSLimiter;
 
 interface
 
-uses GXCommon, SysUtils, Rtti, System.Generics.Collections,
+uses GXCommon, SysUtils, Rtti, Generics.Collections,
 Gurux.DLMS.ObjectType, Gurux.DLMS.DataType, Gurux.DLMS.GXDLMSObject,
 Gurux.DLMS.GXDateTime,
 Gurux.DLMS.GXDLMSActionItem,
 Gurux.DLMS.GXDLMSEmergencyProfile,
 GXByteBuffer,
-Gurux.DLMS.ErrorCode;
+Gurux.DLMS.ErrorCode,
+  Gurux.DLMS.Compatibility;
 
 type
 TGXDLMSLimiter = class(TGXDLMSObject)
@@ -59,7 +55,7 @@ TGXDLMSLimiter = class(TGXDLMSObject)
   destructor Destroy;override;
   constructor Create; overload;
   constructor Create(ln: string); overload;
-  constructor Create(ln: string; sn: System.UInt16); overload;
+  constructor Create(ln: string; sn: UInt16); overload;
 
   // Defines an attribute of an object to be monitored.
   property MonitoredValue: TGXDLMSObject read FMonitoredValue write FMonitoredValue;
@@ -124,7 +120,7 @@ begin
   Create(ln, 0);
 end;
 
-constructor TGXDLMSLimiter.Create(ln: string; sn: System.UInt16);
+constructor TGXDLMSLimiter.Create(ln: string; sn: UInt16);
 begin
   inherited Create(TObjectType.otLimiter, ln, 0);
   FEmergencyProfileGroupIDs := TList<UInt16>.Create();
@@ -148,7 +144,7 @@ begin
           FThresholdActive, FThresholdNormal, FThresholdEmergency,
             FMinOverThresholdDuration, FMinUnderThresholdDuration,
             FEmergencyProfile, FEmergencyProfileGroupIDs, FEmergencyProfileActive,
-            TValue.From(TArray<TValue>.Create(FActionOverThreshold, FActionUnderThreshold)));
+            TValue.From<TGXValueArray>(TArray<TValue>.Create(FActionOverThreshold, FActionUnderThreshold)));
 end;
 
 function TGXDLMSLimiter.GetAttributeIndexToRead(All: Boolean): TArray<Integer>;
@@ -262,7 +258,7 @@ var
   it: UInt16;
 begin
   if (e.Index = 1) then
-    Result := TValue.From(TGXDLMSObject.GetLogicalName(FLogicalName))
+    Result := TValue.From<TBytes>(TGXDLMSObject.GetLogicalName(FLogicalName))
   else if (e.Index = 2) Then
   begin
     data := TGXByteBuffer.Create();
@@ -271,17 +267,17 @@ begin
       data.SetUInt8(3);
       if (MonitoredValue = Nil) Then
       begin
-        TGXCommon.SetData(data, TDataType.dtInt16, 0);
-        TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From(TGXCommon.LogicalNameToBytes('')));
-        TGXCommon.SetData(data, TDataType.dtUInt8, 0);
+        TGXCommon.SetData(data, TDataType.dtUInt16, 0);
+        TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From<TBytes>(TGXCommon.GetLogicalName('')));
+        TGXCommon.SetData(data, TDataType.dtInt8, 0);
       end
       else
       begin
-        TGXCommon.SetData(data, TDataType.dtInt16, TValue.From(FMonitoredValue.ObjectType));
-        TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From(TGXCommon.LogicalNameToBytes(FMonitoredValue.LogicalName)));
-        TGXCommon.SetData(data, TDataType.dtUInt8, FMonitoredAttributeIndex);
+        TGXCommon.SetData(data, TDataType.dtUInt16, TValue.From<Word>(Word(FMonitoredValue.ObjectType)));
+        TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From<TBytes>(TGXCommon.GetLogicalName(FMonitoredValue.LogicalName)));
+        TGXCommon.SetData(data, TDataType.dtInt8, FMonitoredAttributeIndex);
       end;
-      Result := TValue.From(data.ToArray());
+      Result := TValue.From<TBytes>(data.ToArray());
     finally
       FreeAndNil(data);
     end;
@@ -305,7 +301,7 @@ begin
       TGXCommon.SetData(data, TDataType.dtUInt16, EmergencyProfile.ID);
       TGXCommon.SetData(data, TDataType.dtOctetString, EmergencyProfile.ActivationTime);
       TGXCommon.SetData(data, TDataType.dtUInt32, EmergencyProfile.Duration);
-      Result := TValue.From(data.ToArray());
+      Result := TValue.From<TBytes>(data.ToArray());
     finally
       FreeAndNil(data);
     end;
@@ -323,7 +319,7 @@ begin
         for it in FEmergencyProfileGroupIDs do
           TGXCommon.SetData(data, TDataType.dtUInt16, it);
       end;
-      Result := TValue.From(data.ToArray());
+      Result := TValue.From<TBytes>(data.ToArray());
     finally
       FreeAndNil(data);
     end;
@@ -338,13 +334,13 @@ begin
       data.SetUInt8(2);
       data.SetUInt8(Integer(TDataType.dtStructure));
       data.SetUInt8(2);
-      TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From(TGXCommon.LogicalNameToBytes(ActionOverThreshold.LogicalName)));
+      TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From<TBytes>(TGXCommon.GetLogicalName(ActionOverThreshold.LogicalName)));
       TGXCommon.SetData(data, TDataType.dtUInt16, ActionOverThreshold.ScriptSelector);
       data.SetUInt8(Integer(TDataType.dtStructure));
       data.SetUInt8(2);
-      TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From(TGXCommon.LogicalNameToBytes(ActionUnderThreshold.LogicalName)));
+      TGXCommon.SetData(data, TDataType.dtOctetString, TValue.From<TBytes>(TGXCommon.GetLogicalName(ActionUnderThreshold.LogicalName)));
       TGXCommon.SetData(data, TDataType.dtUInt16, ActionUnderThreshold.ScriptSelector);
-      Result := TValue.From(data.ToArray());
+      Result := TValue.From<TBytes>(data.ToArray());
     finally
       FreeAndNil(data);
     end;
@@ -365,10 +361,10 @@ begin
   end
   else if e.Index = 2 Then
   begin
-    ot := TObjectType(e.Value.GetArrayElement(0).AsType<TValue>.AsInteger);
+    ot := TObjectType(e.Value.GetArrayElement(0).AsType<TValue>().AsInteger);
     ln := TGXCommon.ToLogicalName(e.Value.GetArrayElement(1));
     FMonitoredValue := e.Settings.Objects.FindByLN(ot, ln);
-    FMonitoredAttributeIndex := e.Value.GetArrayElement(2).AsType<TValue>.AsInteger;
+    FMonitoredAttributeIndex := e.Value.GetArrayElement(2).AsType<TValue>().AsInteger;
   end
   else if e.Index = 3 Then
   begin
@@ -392,13 +388,13 @@ begin
   end
   else if e.Index = 8 Then
   begin
-    FEmergencyProfile.ID := e.Value.GetArrayElement(0).AsType<TValue>.AsInteger;
-    FEmergencyProfile.ActivationTime := TGXCommon.ChangeType(e.Value.GetArrayElement(1).AsType<TValue>.AsType<TBytes>, TDataType.dtDateTime).AsType<TGXDateTime>;
-    FEmergencyProfile.Duration := e.Value.GetArrayElement(2).AsType<TValue>.AsInteger;
+    FEmergencyProfile.ID := e.Value.GetArrayElement(0).AsType<TValue>().AsInteger;
+    FEmergencyProfile.ActivationTime := TGXCommon.ChangeType(e.Value.GetArrayElement(1).AsType<TValue>().AsType<TBytes>(), TDataType.dtDateTime).AsType<TGXDateTime>();
+    FEmergencyProfile.Duration := e.Value.GetArrayElement(2).AsType<TValue>().AsInteger;
   end
   else if e.Index = 9 Then
   begin
-    for it in e.Value.AsType<TArray<TValue>> do
+    for it in e.Value.AsType<TGXValueArray>() do
     begin
       FEmergencyProfileGroupIDs.Add(it.AsInteger);
     end;
@@ -409,12 +405,12 @@ begin
   end
   else if e.Index = 11 Then
   begin
-    tmp := e.Value.GetArrayElement(0).AsType<TValue>;
+    tmp := e.Value.GetArrayElement(0).AsType<TValue>();
     FActionOverThreshold.LogicalName := TGXCommon.ToLogicalName(tmp.GetArrayElement(0));
-    FActionOverThreshold.ScriptSelector := tmp.GetArrayElement(1).AsType<TValue>.AsInteger;
-    tmp := e.Value.GetArrayElement(1).AsType<TValue>;
+    FActionOverThreshold.ScriptSelector := tmp.GetArrayElement(1).AsType<TValue>().AsInteger;
+    tmp := e.Value.GetArrayElement(1).AsType<TValue>();
     FActionUnderThreshold.LogicalName := TGXCommon.ToLogicalName(tmp.GetArrayElement(0));
-    FActionUnderThreshold.ScriptSelector := tmp.GetArrayElement(1).AsType<TValue>.AsInteger;
+    FActionUnderThreshold.ScriptSelector := tmp.GetArrayElement(1).AsType<TValue>().AsInteger;
   end
   else
     raise Exception.Create('SetValue failed. Invalid attribute index.');
