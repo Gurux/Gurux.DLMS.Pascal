@@ -50,6 +50,12 @@ jobs:
       - name: Publish versioned manifests on a new tag
         run: |
           set -euo pipefail
+          source_dir=$(jq -er '.mainsrc | rtrimstr("/")' boss.json)
+          pub_dir=$(jq -er '.sources | rtrimstr("/")' pubpascal.json)
+          if [[ "$source_dir" != "$pub_dir" || ! -f "$source_dir/Gurux.DLMS.Meter.pas" ]]; then
+            echo "::error::Check the DLMS source paths in boss.json and pubpascal.json"
+            exit 1
+          fi
           for file in boss.json pubpascal.json; do
             jq '.version = env.VERSION' "$file" > "$file.tmp"
             mv "$file.tmp" "$file"
