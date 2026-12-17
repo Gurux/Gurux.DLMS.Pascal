@@ -29,7 +29,7 @@ unit Gurux.DLMS.Objects.GXDLMSPushSetup;
 
 interface
 
-uses GXCommon, SysUtils, Rtti, Generics.Collections,
+uses GXCommon, SysUtils, Gurux.DLMS.GXReplyData, Rtti, Generics.Collections,
 Gurux.DLMS.GXDateTime,
 Gurux.DLMS.ObjectType, Gurux.DLMS.DataType, Gurux.DLMS.GXDLMSObject,
 Gurux.DLMS.Objects.GXSendDestinationAndMethod,
@@ -52,6 +52,18 @@ TGXDLMSPushSetup = class(TGXDLMSObject)
   FOperationMethod: Byte;
   FLastConfirmation: TBytes;
   FDelayMin, FDelayExponent, FDelayMax: UInt16;
+  FPendingBody: TBytes;
+  FPendingDate: TGXDateTime;
+  FPendingId: Cardinal;
+  FStarted: UInt64;
+  FRetries: Integer;
+  FProtectedPush: Boolean;
+  property PushOperationMethod: Byte read FOperationMethod write FOperationMethod;
+  property LastConfirmationDateTime: TBytes read FLastConfirmation;
+  function ConfirmationPending: Boolean;
+  function HandlePushConfirmation(reply: TGXReplyData): Boolean;
+  function ConfirmedFrames(settings: TGXDLMSSettings; date: TGXDateTime; body: TGXByteBuffer;
+    timeoutSeconds: Cardinal): TArray<TBytes>;
 
   constructor Create; overload;
   constructor Create(ln: string); overload;
@@ -80,7 +92,8 @@ TGXDLMSPushSetup = class(TGXDLMSObject)
 end;
 
 implementation
-uses GXObjectFactory, Gurux.DLMS.Objects.GXCosemValue;
+uses GXObjectFactory, Math, Gurux.DLMS.Command, Gurux.DLMS.RequestTypes, Gurux.DLMS.Security,
+Gurux.DLMS.Priority, Gurux.DLMS.GXDLMS, Gurux.DLMS.GXDLMSLNParameters, Gurux.DLMS.Objects.GXCosemValue;
 
 type
   // Named specialization for checked TValue boxing.
@@ -115,8 +128,107 @@ begin
   FLastConfirmation:=TBytes.Create($FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$80,0,$FF);
 end;
 
+function TGXDLMSPushSetup.ConfirmationPending: Boolean;
+begin
+  Result := Length(FPendingBody) <> 0;
+end;
+
+function TGXDLMSPushSetup.HandlePushConfirmation(reply: TGXReplyData): Boolean;
+var
+  received: TGXDateTime;
+  buffer: TGXByteBuffer;
+begin
+  Result := False;
+  if not ConfirmationPending or (reply = nil) or not reply.Complete or (reply.Error <> 0)
+    or (reply.MoreData <> TRequestTypes.rtNone) or (reply.Command <> TCommand.DataNotificationConfirm)
+    or ((reply.InvokeId and $40FFFFFF) <> (FPendingId and $40FFFFFF))
+    or (FProtectedPush and (reply.CipheredCommand = TCommand.None)) then Exit;
+  received := TGXDateTime.Create(Now);
+  buffer := TGXByteBuffer.Create;
+  try
+    TGXCommon.SetData(buffer, TDataType.dtOctetString, received);
+    FLastConfirmation := buffer.SubArray(2, 12);
+    FPendingBody := nil;
+    FreeAndNil(FPendingDate);
+    Result := True;
+  finally
+    buffer.Free;
+    received.Free;
+  end;
+end;
+
+function TGXDLMSPushSetup.ConfirmedFrames(settings: TGXDLMSSettings; date: TGXDateTime;
+  body: TGXByteBuffer; timeoutSeconds: Cardinal): TArray<TBytes>;
+var
+  elapsed, delay, maximum: Double;
+  buffer: TGXByteBuffer;
+  p: TGXDLMSLNParameters;
+  secured: Boolean;
+  i: Integer;
+begin
+  Result := nil;
+  secured := (settings.Cipher <> nil) and (settings.Cipher.Security <> TSecurity.None);
+  if body <> nil then
+  begin
+    if ConfirmationPending or not settings.UseLogicalNameReferencing then
+      raise EArgumentException.Create('Confirmed push pending or logical names disabled');
+    FPendingId := $40000000 or (settings.LongInvokeID and $FFFFFF);
+    if settings.Priority = TPriority.prHigh then FPendingId := FPendingId or $80000000;
+    FreeAndNil(FPendingDate);
+    if date <> nil then
+    begin
+      FPendingDate := TGXDateTime.Create(date.Time);
+      FPendingDate.Skip := date.Skip;
+      FPendingDate.Status := date.Status;
+      FPendingDate.TimeZone := date.TimeZone;
+      FPendingDate.Extra := date.Extra;
+    end;
+    FProtectedPush := secured;
+    FRetries := 0;
+    buffer := TGXByteBuffer.Create(body.ToArray);
+  end
+  else
+  begin
+    elapsed := (GetTickCount64 - FStarted) / 1000;
+    if not ConfirmationPending or (elapsed < timeoutSeconds) then Exit;
+    if FRetries >= NumberOfRetries then
+    begin
+      FPendingBody := nil;
+      FreeAndNil(FPendingDate);
+      Exit;
+    end;
+    maximum := FDelayMax;
+    delay := FDelayMin;
+    for i := 1 to FRetries do
+      delay := Min(maximum, delay * FDelayExponent / 100);
+    if elapsed < timeoutSeconds + Ceil(Min(maximum, delay)) then Exit;
+    if secured <> FProtectedPush then raise EArgumentException.Create('Push protection changed');
+    buffer := TGXByteBuffer.Create(FPendingBody);
+  end;
+  try
+    p := TGXDLMSLNParameters.Create(settings, FPendingId, TCommand.DataNotification, 0,
+      nil, buffer, $FF, TCommand.None);
+    try
+      p.Time := FPendingDate;
+      Result := TGXDLMS.GetLnMessages(p);
+    finally
+      p.Free;
+    end;
+    if body <> nil then
+    begin
+      FPendingBody := body.ToArray;
+      settings.LongInvokeID := (settings.LongInvokeID + 1) and $FFFFFF;
+    end
+    else Inc(FRetries);
+    FStarted := GetTickCount64;
+  finally
+    buffer.Free;
+  end;
+end;
+
 destructor TGXDLMSPushSetup.Destroy;
 begin
+  FPendingDate.Free;
   inherited;
   FreeAndNil(FPushObjectList);
   FreeAndNil(FSendDestinationAndMethod);

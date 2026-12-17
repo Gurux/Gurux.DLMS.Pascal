@@ -407,7 +407,7 @@ begin
     TCommand.WriteResponse: Result := TCommand.GloWriteResponse;
     TCommand.SetResponse: Result := TCommand.GloSetResponse;
     TCommand.MethodResponse: Result := TCommand.GloMethodResponse;
-    TCommand.DataNotification: Result := TCommand.GeneralGloCiphering;
+    TCommand.DataNotification, TCommand.DataNotificationConfirm: Result := TCommand.GeneralGloCiphering;
     TCommand.ReleaseRequest: Result := TCommand.ReleaseRequest;
     TCommand.ReleaseResponse: Result := TCommand.ReleaseResponse;
     else
@@ -481,7 +481,8 @@ begin
       if (p.Command <> TCommand.GeneralBlockTransfer) Then
         reply.SetUInt8(Integer(p.Command));
 
-      if (p.Command = TCommand.DataNotification) or
+      if (p.Command = TCommand.DataNotificationConfirm) or
+         (p.Command = TCommand.DataNotification) or
           (p.Command = TCommand.EventNotification) or
           (p.Command = TCommand.AccessRequest) or
           (p.Command = TCommand.AccessResponse) Then
@@ -2250,6 +2251,7 @@ begin
 start := reply.Data.Position - 1;
   // Get invoke id.
   invokeId := reply.Data.GetUInt32();
+  reply.InvokeId := invokeId;
   // Get date time.
   reply.Time := 0;
   len := reply.Data.GetUInt8();
@@ -2832,6 +2834,17 @@ begin
         TCommand.GloMethodResponse,
         TCommand.GloEventNotificationRequest:
             HandleGloDedResponse(settings, data, index);
+        TCommand.DataNotificationConfirm:
+          if data.MoreData = TRequestTypes.rtNone then
+          begin
+            data.InvokeId := data.Data.GetUInt32;
+            if not (data.Data.GetUInt8(data.Data.Position) in [0, 12]) then
+              raise EArgumentException.Create('Invalid confirmation date-time');
+            data.Data.GetUInt8;
+            if data.Data.Available <> data.Data.GetUInt8(data.Data.Position - 1) then
+              raise EArgumentException.Create('Invalid confirmation length');
+            data.Data.Position := data.Data.Size;
+          end;
         TCommand.DataNotification:
             HandleDataNotification(settings, data);
         TCommand.EventNotification:
@@ -3041,6 +3054,12 @@ begin
     // Get command.
     Result := data.Data.GetUInt8();
     data.Command := TCommand(Result);
+    if data.Command = TCommand.DataNotificationConfirm then
+    begin
+      data.Command := TCommand.None;
+      data.Data.Position := data.Data.Position - 1;
+      GetPdu(settings, data);
+    end;
   end
   else
     data.Data.Position := (data.Data.Position - 1);
@@ -3296,6 +3315,8 @@ begin
         notify.Complete := data.Complete;
         notify.MoreData := data.MoreData;
         notify.Command := data.Command;
+        notify.InvokeId := data.InvokeId;
+        notify.CipheredCommand := data.CipheredCommand;
         data.Command := TCommand.None;
         notify.Time := data.Time;
         data.Time := 0;

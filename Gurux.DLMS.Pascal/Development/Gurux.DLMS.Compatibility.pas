@@ -34,6 +34,16 @@ uses SysUtils, TypInfo, Rtti;
 
 {$IFDEF FPC}
 type
+  /// Millisecond precision for server scheduling on Free Pascal.
+  TTimeSpan = record
+  private
+    FMilliseconds: Int64;
+  public
+    class function FromMilliseconds(Value: Int64): TTimeSpan; static;
+    class function Zero: TTimeSpan; static;
+    property TotalMilliseconds: Int64 read FMilliseconds;
+  end;
+
   /// Owns the typed storage of a managed record or fixed array. Reference counted.
   IGXValueStorage = interface
     ['{7A70F5B1-5724-4B79-9870-CB463B9DDA26}']
@@ -184,6 +194,16 @@ implementation
 resourcestring
   SIncompatibleValue = 'Incompatible COSEM value type.';
   SValueRange = 'COSEM numeric conversion is outside the permitted range.';
+
+class function TTimeSpan.FromMilliseconds(Value: Int64): TTimeSpan;
+begin
+  Result.FMilliseconds := Value;
+end;
+
+class function TTimeSpan.Zero: TTimeSpan;
+begin
+  Result.FMilliseconds := 0;
+end;
 
 // FPC RTL entry points use RTTI to copy/finalize managed records safely.
 procedure GXInitialize(Buffer, Info: Pointer); external name 'FPC_INITIALIZE';

@@ -28,7 +28,7 @@
 unit Gurux.DLMS.GXDLMSServer;
 
 interface
-uses SysUtils, TypInfo, Rtti, Variants, Generics.Collections,
+uses SysUtils, {$IFNDEF FPC}System.TimeSpan,{$ENDIF} TypInfo, Rtti, Variants, Generics.Collections,
 Gurux.DLMS.Authentication, Gurux.DLMS.Priority,
 Gurux.DLMS.ServiceClass, Gurux.DLMS.InterfaceType, Gurux.DLMS.GXHDLCSettings,
 Gurux.DLMS.GXDLMS, Math,
@@ -82,6 +82,7 @@ type
   // GXDLMSServer
   TGXDLMSServer = class abstract (TGXDLMSServerNotifier)
   private
+    FExecuted: TDictionary<TGXDLMSObject, Int64>;
     function AddPduToFrame(cmd: TCommand;frame: BYTE; data: TGXByteBuffer): TBytes;
     function ReportExceptionResponse(ex: TGXDLMSExceptionResponse): TBytes;
     function ReportError(cmd: TCommand; error: TErrorCode):TBytes;
@@ -131,6 +132,9 @@ type
     constructor Create();overload;
     constructor Create(ALogicalNameReferencing: BOOLEAN; AType: TInterfaceType); overload;
 
+    /// Run due jobs synchronously at NowUtc. Serialize with HandleRequest.
+    /// Return True with the delay until the next job, or False with zero delay if idle.
+    function Run(const NowUtc: TDateTime; out Delay: TTimeSpan): Boolean;
     procedure Reset(AConnected: Boolean);
     // Handles client request.
     procedure HandleRequest(sr: TGXServerReply);
@@ -158,13 +162,386 @@ uses Gurux.DLMS.Enums.ApplicationContextName,
 Gurux.DLMS.AssociationStatus,
 Gurux.DLMS.Objects.GXDLMSSecuritySetup,
 Gurux.DLMS.SecurityPolicy,
+Gurux.DLMS.Objects.GXCosemValue,
+Gurux.DLMS.Objects.GXDLMSActivityCalendar,
+Gurux.DLMS.Objects.GXDLMSActionSchedule,
+Gurux.DLMS.Objects.GXDLMSAutoConnect,
+Gurux.DLMS.Objects.GXDLMSPushSetup,
+Gurux.DLMS.Objects.GXDLMSSpecialDaysTable,
+Gurux.DLMS.Objects.GXDLMSScriptTable,
+Gurux.DLMS.Objects.GXDLMSScript,
+Gurux.DLMS.GXDLMSScriptAction,
+Gurux.DLMS.GXDLMSScriptActionType,
+Gurux.DLMS.GXDLMSSpecialDay,
+Gurux.DLMS.GXDLMSSeasonProfile,
+Gurux.DLMS.GXDLMSWeekProfile,
+Gurux.DLMS.GXDLMSDayProfile,
+Gurux.DLMS.GXDLMSDayProfileAction,
+Gurux.DLMS.Enums.DateTimeExtraInfo,
 Gurux.DLMS.SecuritySuite;
+
+// Compare only the COSEM fields present in the schedule.
+function ScheduleCompare(S: TGXDateTime; Stamp: TDateTime; DateOnly, TimeOnly: Boolean): Integer;
+var
+  Day: Integer;
+begin
+  Result := 0;
+  if not TimeOnly then
+  begin
+    if not S.Skip.Contains(dkYear) then Result := Integer(YearOf(S.Time)) - YearOf(Stamp);
+    if (Result = 0) and not S.Skip.Contains(dkMonth) then Result := Integer(MonthOf(S.Time)) - MonthOf(Stamp);
+    if (Result = 0) and not S.Skip.Contains(dkDay) then
+    begin
+      Day := DayOf(S.Time);
+      case S.Extra of
+        TDateTimeExtraInfo.LastDay: Day := DaysInMonth(Stamp);
+        TDateTimeExtraInfo.LastDay2: Day := DaysInMonth(Stamp) - 1;
+      end;
+      Result := Day - DayOf(Stamp);
+    end;
+  end;
+  if DateOnly then Exit;
+  if (Result = 0) and not S.Skip.Contains(dkHour) then Result := Integer(HourOf(S.Time)) - HourOf(Stamp);
+  if (Result = 0) and not S.Skip.Contains(dkMinute) then Result := Integer(MinuteOf(S.Time)) - MinuteOf(Stamp);
+  if (Result = 0) and not S.Skip.Contains(dkSecond) then Result := Integer(SecondOf(S.Time)) - SecondOf(Stamp);
+end;
+
+// Jump over mismatching fields. A skipped year can require a leap-year search.
+function NextOccurrence(S: TGXDateTime; Epoch: Int64; TimeOnly: Boolean): Int64;
+var
+  T: TDateTime;
+  Candidate, Limit: Int64;
+begin
+  Result := High(Int64);
+  Candidate := Epoch + 1;
+  Limit := DateTimeToUnix(EncodeDate(9999, 12, 31), True) + 86399;
+  // A recurring February 29 can be eight years away across a century.
+  if TimeOnly or S.Skip.Contains(dkYear) then
+    Limit := Min(Limit, Epoch + Int64(8 * 366 * 86400));
+  while Candidate <= Limit do
+  begin
+    T := UnixToDateTime(Candidate, True);
+    if not TimeOnly and not S.Skip.Contains(dkYear) and (YearOf(T) > YearOf(S.Time)) then Exit;
+    if ScheduleCompare(S, T, True, TimeOnly) <> 0 then
+      Candidate := (Candidate div 86400 + 1) * 86400
+    else if not S.Skip.Contains(dkHour) and (HourOf(T) <> HourOf(S.Time)) then
+      Candidate := (Candidate div 3600 + 1) * 3600
+    else if not S.Skip.Contains(dkMinute) and (MinuteOf(T) <> MinuteOf(S.Time)) then
+      Candidate := (Candidate div 60 + 1) * 60
+    else if not S.Skip.Contains(dkSecond) and (SecondOf(T) <> SecondOf(S.Time)) then
+      Inc(Candidate, (60 + Integer(SecondOf(S.Time)) - SecondOf(T)) mod 60)
+    else
+    begin
+      Result := Candidate;
+      Exit;
+    end;
+  end;
+end;
+
+function TGXDLMSServer.Run(const NowUtc: TDateTime; out Delay: TTimeSpan): Boolean;
+var
+  Stamp: TDateTime;
+  Epoch, Deadline: Int64;
+  Obj: TGXDLMSObject;
+  Profile: TGXDLMSProfileGeneric;
+  Schedule: TGXDLMSActionSchedule;
+  Start: TGXDateTime;
+  Window: TPair<TGXDateTime, TGXDateTime>;
+  Period, Timeout: Integer;
+  Remaining: Int64;
+
+  procedure Consider(Value: Int64);
+  begin
+    if (Value > Epoch) and (Value < Deadline) then Deadline := Value;
+  end;
+
+  function FirstExecution(Target: TGXDLMSObject): Boolean;
+  var Last: Int64;
+  begin
+    Result := not FExecuted.TryGetValue(Target, Last) or (Last < Epoch);
+    if Result then FExecuted.AddOrSetValue(Target, Epoch);
+  end;
+
+  procedure Capture(P: TGXDLMSProfileGeneric);
+  var
+    Row: TGXValueArray;
+    I: Integer;
+    Args: TArray<TValueEventArgs>;
+    Column: TGXDLMSCaptureObject;
+  begin
+    SetLength(Row, P.CaptureObjects.Count);
+    SetLength(Args, 1);
+    for I := 0 to High(Row) do
+    begin
+      Column := P.CaptureObjects[I];
+      if Column.Target = nil then Exit;
+      Args[0] := TValueEventArgs.Create(FSettings, Column.Target, Column.AttributeIndex, 0, TValue.Empty);
+      try
+        PreRead(Args);
+        if not Args[0].Handled and (Ord(Args[0].Error) = 0) then
+          Args[0].Value := Column.Target.GetValue(Args[0]);
+        PostRead(Args);
+        if Ord(Args[0].Error) <> 0 then Exit;
+        Row[I] := Args[0].Value;
+        if Column.DataIndex > 0 then
+        begin
+          if not Row[I].IsArray or (Row[I].GetArrayLength < Column.DataIndex) then Exit;
+          Row[I] := Row[I].GetArrayElement(Column.DataIndex - 1);
+        end;
+      finally
+        Args[0].Free;
+      end;
+    end;
+    P.AddRow(TGXCosemValue.Typed(TDataType.dtStructure, TValue.From<TGXValueArray>(Row)));
+  end;
+
+  function CopyTime(Source: TGXDateTime): TGXDateTime;
+  begin
+    Result := nil;
+    if Source = nil then Exit;
+    Result := TGXDateTime.Create(Source.Time);
+    Result.Skip := Source.Skip;
+    Result.Extra := Source.Extra;
+    Result.Status := Source.Status;
+    Result.TimeZone := Source.TimeZone;
+  end;
+
+  // Active and passive tables own independent entries after activation.
+  procedure ActivatePassive(C: TGXDLMSActivityCalendar);
+  var
+    Season: TGXDLMSSeasonProfile;
+    Week: TGXDLMSWeekProfile;
+    Day, NewDay: TGXDLMSDayProfile;
+    Entry, NewEntry: TGXDLMSDayProfileAction;
+  begin
+    C.CalendarNameActive := C.CalendarNamePassive;
+    C.SeasonProfileActive.Clear;
+    C.WeekProfileTableActive.Clear;
+    C.DayProfileTableActive.Clear;
+    for Season in C.SeasonProfilePassive do
+      C.SeasonProfileActive.Add(TGXDLMSSeasonProfile.Create(Season.Name,
+        CopyTime(Season.Start), Season.WeekName));
+    for Week in C.WeekProfileTablePassive do
+      C.WeekProfileTableActive.Add(TGXDLMSWeekProfile.Create(Week.Name,
+        Week.Monday, Week.Tuesday, Week.Wednesday, Week.Thursday,
+        Week.Friday, Week.Saturday, Week.Sunday));
+    for Day in C.DayProfileTablePassive do
+    begin
+      NewDay := TGXDLMSDayProfile.Create;
+      C.DayProfileTableActive.Add(NewDay);
+      NewDay.DayId := Day.DayId;
+      for Entry in Day.DaySchedules do
+      begin
+        NewEntry := TGXDLMSDayProfileAction.Create;
+        NewDay.DaySchedules.Add(NewEntry);
+        NewEntry.StartTime := CopyTime(Entry.StartTime);
+        NewEntry.ScriptLogicalName := Entry.ScriptLogicalName;
+        NewEntry.ScriptSelector := Entry.ScriptSelector;
+      end;
+    end;
+  end;
+
+  function PushAllowed(Push: TGXDLMSPushSetup): Boolean;
+  var W: TPair<TGXDateTime, TGXDateTime>;
+  begin
+    Result := True;
+    for W in Push.CommunicationWindow do
+      if Assigned(W.Key) and Assigned(W.Value) and
+        (ScheduleCompare(W.Key, Stamp, False, False) <= 0) and
+        (ScheduleCompare(W.Value, Stamp, False, False) > 0) then Exit;
+    Result := Push.CommunicationWindow.Count = 0;
+  end;
+
+  function Dispatch(Target: TGXDLMSObject; Index: Integer; IsAction: Boolean; const Parameter: TValue): Boolean;
+  var
+    Args: TArray<TValueEventArgs>;
+    E: TValueEventArgs;
+  begin
+    Result := False;
+    if Target = nil then Exit;
+    Result := True;
+    if (Target is TGXDLMSPushSetup) and not PushAllowed(TGXDLMSPushSetup(Target)) then Exit;
+    SetLength(Args, 1);
+    E := TValueEventArgs.Create(FSettings, Target, Index, 0, TValue.Empty);
+    Args[0] := E;
+    try
+      E.Action := IsAction;
+      if IsAction then
+      begin
+        E.Parameters := Parameter;
+        PreAction(Args);
+        if E.Handled or (Ord(E.Error) <> 0) then Exit(Ord(E.Error) = 0);
+        if (Target is TGXDLMSProfileGeneric) and (Index = 2) then
+          Capture(TGXDLMSProfileGeneric(Target))
+        else if (Target is TGXDLMSActivityCalendar) and (Index = 1) then
+          ActivatePassive(TGXDLMSActivityCalendar(Target))
+        else
+          Target.Invoke(E);
+        PostAction(Args);
+      end
+      else
+      begin
+        E.Value := Parameter;
+        PreWrite(Args);
+        if E.Handled or (Ord(E.Error) <> 0) then Exit(Ord(E.Error) = 0);
+        Target.SetValue(E);
+        PostWrite(Args);
+      end;
+      Result := Ord(E.Error) = 0;
+    finally
+      E.Free;
+    end;
+  end;
+
+  procedure RunScript(const Name: string; Selector: Word);
+  var
+    Table: TGXDLMSObject;
+    Script: TGXDLMSScript;
+    A: TGXDLMSScriptAction;
+  begin
+    Table := Items.FindByLN(TObjectType.otScriptTable, Name);
+    if Table is TGXDLMSScriptTable then
+      for Script in TGXDLMSScriptTable(Table).Scripts do
+        if Script.ID = Selector then
+          for A in Script.Actions do
+            if not Dispatch(Items.FindByLN(A.ObjectType, A.LogicalName), A.Index,
+              A.&Type = TGXDLMSScriptActionType.Execute, A.Parameter) then Break;
+  end;
+
+  function ActiveDay(C: TGXDLMSActivityCalendar): Integer;
+  var
+    Item: TGXDLMSObject;
+    Special: TGXDLMSSpecialDay;
+    Season, Active: TGXDLMSSeasonProfile;
+    Week: TGXDLMSWeekProfile;
+  begin
+    Result := -1;
+    for Item in Items do
+      if Item is TGXDLMSSpecialDaysTable then
+        for Special in TGXDLMSSpecialDaysTable(Item).Entries do
+          if Assigned(Special.Date) and (ScheduleCompare(Special.Date, Stamp, True, False) = 0) then
+          begin
+            Result := Special.DayId;
+            Exit;
+          end;
+    if C.SeasonProfileActive.Count = 0 then Exit;
+    Active := C.SeasonProfileActive.Last;
+    for Season in C.SeasonProfileActive do
+      if Assigned(Season.Start) and (ScheduleCompare(Season.Start, Stamp, True, False) <= 0) then
+        Active := Season;
+    for Week in C.WeekProfileTableActive do
+      if Week.Name = Active.WeekName then
+      begin
+        case DayOfTheWeek(Stamp) of
+          1: Result := Week.Monday;
+          2: Result := Week.Tuesday;
+          3: Result := Week.Wednesday;
+          4: Result := Week.Thursday;
+          5: Result := Week.Friday;
+          6: Result := Week.Saturday;
+          7: Result := Week.Sunday;
+        end;
+        Exit;
+      end;
+  end;
+
+  procedure RunCalendar(C: TGXDLMSActivityCalendar);
+  var
+    Id: Integer;
+    Day: TGXDLMSDayProfile;
+    A: TGXDLMSDayProfileAction;
+  begin
+    if Assigned(C.Time) and (C.Time.Time <> TGXDateTime.MinDateTime) and
+      not (C.Time.Skip.Contains(dkYear) and C.Time.Skip.Contains(dkMonth) and
+        C.Time.Skip.Contains(dkDay) and C.Time.Skip.Contains(dkHour) and
+        C.Time.Skip.Contains(dkMinute) and C.Time.Skip.Contains(dkSecond)) then
+    begin
+      Consider(NextOccurrence(C.Time, Epoch, False));
+      if ScheduleCompare(C.Time, Stamp, False, False) = 0 then
+        Dispatch(C, 1, True, TValue.Empty);
+    end;
+    Id := ActiveDay(C);
+    for Day in C.DayProfileTableActive do
+      for A in Day.DaySchedules do
+        if Assigned(A.StartTime) then
+        begin
+          Consider(NextOccurrence(A.StartTime, Epoch, True));
+          if (Day.DayId = Id) and (ScheduleCompare(A.StartTime, Stamp, False, True) = 0) then
+            RunScript(A.ScriptLogicalName, A.ScriptSelector);
+        end;
+  end;
+
+begin
+  Deadline := High(Int64);
+  Epoch := DateTimeToUnix(NowUtc, True);
+  Stamp := UnixToDateTime(Epoch, True);
+  for Obj in Items do
+    if Obj is TGXDLMSProfileGeneric then
+    begin
+      Profile := TGXDLMSProfileGeneric(Obj);
+      Period := Profile.CapturePeriod;
+      if Period > 0 then
+      begin
+        Consider(Epoch + Period - (Epoch mod Period));
+        if Epoch mod Period = 0 then Dispatch(Profile, 2, True, TValue.Empty);
+      end;
+    end;
+  for Obj in Items do
+    if Obj is TGXDLMSActionSchedule then
+    begin
+      Schedule := TGXDLMSActionSchedule(Obj);
+      for Start in Schedule.ExecutionTime do
+        if Assigned(Start) then
+        begin
+          Consider(NextOccurrence(Start, Epoch, False));
+          if (ScheduleCompare(Start, Stamp, False, False) = 0) and FirstExecution(Obj) then
+            RunScript(Schedule.ExecutedScriptLogicalName, Schedule.ExecutedScriptSelector);
+        end;
+    end;
+  for Obj in Items do
+    if Obj is TGXDLMSActivityCalendar then RunCalendar(TGXDLMSActivityCalendar(Obj));
+  for Obj in Items do
+    if Obj is TGXDLMSAutoConnect then
+      for Window in TGXDLMSAutoConnect(Obj).CallingWindow do
+        if Assigned(Window.Key) and Assigned(Window.Value) then
+        begin
+          Consider(NextOccurrence(Window.Key, Epoch, False));
+          if (ScheduleCompare(Window.Key, Stamp, False, False) <= 0) and
+            (ScheduleCompare(Window.Value, Stamp, False, False) >= 0) and FirstExecution(Obj) then
+            Dispatch(Obj, 1, True, TValue.Empty);
+        end;
+  if ((Ord(FSettings.Connected) and Ord(TConnectionState.csDlms)) <> 0) and (FDataReceived <> 0) then
+  begin
+    Timeout := 0;
+    if TGXDLMS.UseHdlc(FSettings.InterfaceType) and Assigned(Hdlc) then
+      Timeout := Hdlc.InactivityTimeout
+    else if (FSettings.InterfaceType = TInterfaceType.WRAPPER) and Assigned(Wrapper) then
+      Timeout := Wrapper.InactivityTimeout;
+    if Timeout > 0 then
+    begin
+      Remaining := DateTimeToUnix(FDataReceived, False) + Timeout - Epoch;
+      if Remaining > 0 then Consider(Epoch + Remaining)
+      else
+      begin
+        Disconnected(nil);
+        Reset(False);
+      end;
+    end;
+  end;
+  Result := Deadline <> High(Int64);
+  if Result then
+    Delay := TTimeSpan.FromMilliseconds((Deadline - Epoch) * 1000 - MilliSecondOf(NowUtc))
+  else
+    Delay := TTimeSpan.Zero;
+end;
+
 
 function TGXDLMSServer.HandleService(cmd: TCommand; data: TGXByteBuffer; reply: TGXByteBuffer; cipheredCommand: TCommand): Boolean;
 begin Result := False; end;
 
 destructor TGXDLMSServer.Destroy;
 begin
+ FExecuted.Free;
  FInfo.Free; FReplyData.Free; FReceivedData.Free; FTransaction.Free; FSettings.Free;
  inherited;
 end;
@@ -176,6 +553,7 @@ end;
 
 constructor TGXDLMSServer.Create(ALogicalNameReferencing: BOOLEAN; AType: TInterfaceType);
 begin
+    FExecuted := TDictionary<TGXDLMSObject, Int64>.Create;
     FSettings := TGXDLMSSettings.Create(True, AType);
     FInfo := TGXReplyData.Create();
     FReplyData := TGXByteBuffer.Create();
@@ -381,6 +759,7 @@ end;
 // Handles client request.
 procedure TGXDLMSServer.HandleRequest(sr: TGXServerReply);
 var
+  item: TGXDLMSObject;
   first: BOOLEAN;
   elapsed: Integer;
 begin
@@ -459,6 +838,14 @@ begin
       begin
         FDataReceived := Now;
         sr.Reply := TGXDLMS.GetHdlcFrame(FSettings, FSettings.ReceiverReady(), FReplyData);
+        Exit;
+      end;
+      if FInfo.Complete and (FInfo.Command = TCommand.DataNotificationConfirm)
+        and (FInfo.MoreData = TRequestTypes.rtNone) then
+      begin
+        for item in Items do
+          if (item is TGXDLMSPushSetup) and TGXDLMSPushSetup(item).HandlePushConfirmation(FInfo) then Break;
+        FInfo.Clear;
         Exit;
       end;
       //Update command if transaction and next frame is asked.

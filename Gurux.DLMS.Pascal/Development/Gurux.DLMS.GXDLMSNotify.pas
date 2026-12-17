@@ -29,7 +29,7 @@ unit Gurux.DLMS.GXDLMSNotify;
 
 interface
 
-uses SysUtils,
+uses SysUtils, Gurux.DLMS.GXReplyData,
 GXByteBuffer,
 Gurux.DLMS.GXDateTime,
 Gurux.DLMS.GXDLMSObject,
@@ -78,12 +78,14 @@ type
   // date: Date time. Set to Nil if not added.
   // push: Target Push object.
   // Returns Generated data notification message(s).
+  function GetData(buffer: TGXByteBuffer; reply: TGXReplyData): Boolean;
+  function RetryPush(push: TGXDLMSPushSetup; timeoutSeconds: Cardinal): TArray<TBytes>;
   function GeneratePushSetupMessages(date: TGXDateTime; push: TGXDLMSPushSetup) : TArray<TBytes>;
 
 end;
 implementation
 
-uses GXCommon, Rtti,
+uses GXCommon, Rtti, Gurux.DLMS.ServiceClass,
 Gurux.DLMS.Conformance,
 Gurux.DLMS.GXDLMS,
 Gurux.DLMS.Command,
@@ -216,10 +218,21 @@ begin
   end;
 end;
 
+function TGXDLMSNotify.GetData(buffer: TGXByteBuffer; reply: TGXReplyData): Boolean;
+begin
+  Result := TGXDLMS.GetData(FSettings, buffer, reply, nil);
+end;
+
+function TGXDLMSNotify.RetryPush(push: TGXDLMSPushSetup; timeoutSeconds: Cardinal): TArray<TBytes>;
+begin
+  Result := push.ConfirmedFrames(FSettings, nil, nil, timeoutSeconds);
+end;
+
 function TGXDLMSNotify.GeneratePushSetupMessages(date: TGXDateTime; push: TGXDLMSPushSetup) : TArray<TBytes>;
 var
   buff: TGXByteBuffer;
   it : TGXDLMSCaptureObject;
+  previous: TServiceClass;
   index, count: Integer;
 begin
   if push = Nil Then
@@ -249,7 +262,18 @@ begin
         AddData(FSettings, it.Target, it.AttributeIndex, buff);
     end;
   end;
-  Result := GenerateDataNotificationMessages(date, buff);
+  if (push.Version >= 2) and (push.PushOperationMethod = 2) then
+    Result := push.ConfirmedFrames(FSettings, date, buff, 0)
+  else
+  begin
+    previous := FSettings.ServiceClass;
+    try
+      FSettings.ServiceClass := TServiceClass.scUnConfirmed;
+      Result := GenerateDataNotificationMessages(date, buff);
+    finally
+      FSettings.ServiceClass := previous;
+    end;
+  end;
   finally
      FreeAndNil(buff);
   end;

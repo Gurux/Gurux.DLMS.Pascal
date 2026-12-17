@@ -116,6 +116,8 @@ TGXDLMSClient = class (TInterfacedObject)
     class function CreateDLMSObject(ClassID : Word; Version : Word; BaseName : Word;
                 LN : TValue; AccessRights : TValue) : TGXDLMSObject; static;
 
+    /// Populate a borrowed object from the association descriptor. Attribute and
+    /// method rights are ordered by their one-based IDs, with optional method data.
     class procedure UpdateObjectData(obj : TGXDLMSObject; objectType : WORD;
               version : Word; baseName : TValue; logicalName : TValue;
               accessRights : TValue); static;
@@ -261,6 +263,8 @@ TGXDLMSClient = class (TInterfacedObject)
         data: TGXReplyData;
         notify: TGXReplyData): Boolean; overload;
 
+    // Acknowledge a complete confirmed data notification (Push Setup v2).
+    function DataNotificationConfirm(notify: TGXReplyData): TArray<TBytes>;
     function ReceiverReady(tp : TRequestTypes) : TBytes;
     function ReadRowsByEntry(pg: TGXDLMSProfileGeneric; Index : Integer; Count : Integer;columns: TList<TGXDLMSCaptureObject>) : TArray<TBytes>;
     function ReadRowsByRange(pg: TGXDLMSProfileGeneric; startTime: TDateTime; endTime : TDateTime; columns: TList<TGXDLMSCaptureObject>) : TArray<TBytes>;overload;
@@ -1409,32 +1413,31 @@ begin
     begin
         //access_rights: access_right
         access := accessRights.AsType<TGXValueArray>();
+        if Length(access) > 0 then
         for attributeAccess in access[0].AsType<TGXValueArray>() do
         begin
             tmp := attributeAccess.AsType<TGXValueArray>();
+            if Length(tmp) < 2 then Continue;
             id := tmp[0].AsInteger;
             mode := tmp[1].AsInteger;
             //With some meters id is negative.
             if id > 0 then
               obj.SetAccess(id, TAccessMode(mode));
         end;
-        if Length(access) < 1 then
+        // Method descriptors contain the index followed by a Boolean (v0)
+        // or an access mode. Some meters omit the entire method list.
+        if Length(access) >= 2 then
         begin
           for methodAccess in access[1].AsType<TGXValueArray>() do
           begin
             tmp := methodAccess.AsType<TGXValueArray>();
+            if Length(tmp) < 2 then Continue;
             id := tmp[0].AsInteger;
-            //If version is 0.
-            if tmp[0].IsType<Boolean> then
-            begin
-               if tmp[0].AsBoolean then
-                mode := 1
-               else
-                mode := 0
-            end
-            else //If version is 1.
-              mode := tmp[0].AsInteger;
-
+            if id <= 0 then Continue;
+            if tmp[1].IsType<Boolean> then
+              mode := Ord(tmp[1].AsBoolean)
+            else
+              mode := tmp[1].AsInteger;
             obj.SetMethodAccess(id, TMethodAccessMode(mode));
           end;
         end;
@@ -1540,6 +1543,32 @@ begin
     info.Free;
   end;
 
+end;
+
+function TGXDLMSClient.DataNotificationConfirm(notify: TGXReplyData): TArray<TBytes>;
+var
+  p: TGXDLMSLNParameters;
+  body: TGXByteBuffer;
+begin
+  if (notify = nil) or not UseLogicalNameReferencing or not notify.Complete or
+     (notify.MoreData <> TRequestTypes.rtNone) or (notify.Error <> 0) or
+     (notify.Command <> TCommand.DataNotification) or ((notify.InvokeId and $40000000) = 0) then
+    raise EArgumentException.Create('Expected a complete confirmed data notification.');
+  if (notify.CipheredCommand <> TCommand.None) and
+     ((FSettings.Cipher = nil) or (FSettings.Cipher.Security = TSecurity.None)) then
+    raise EArgumentException.Create('Protected notification requires a protected confirmation.');
+  body := TGXByteBuffer.Create;
+  try
+    p := TGXDLMSLNParameters.Create(FSettings, notify.InvokeId and $40FFFFFF,
+      TCommand.DataNotificationConfirm, 0, nil, body, $FF, TCommand.None);
+    try
+      Result := TGXDLMS.GetLnMessages(p);
+    finally
+      p.Free;
+    end;
+  finally
+    body.Free;
+  end;
 end;
 
 function TGXDLMSClient.ReceiverReady(tp : TRequestTypes) : TBytes;

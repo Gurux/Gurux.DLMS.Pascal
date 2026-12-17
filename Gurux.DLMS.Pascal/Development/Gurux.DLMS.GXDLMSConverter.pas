@@ -247,7 +247,9 @@ begin
     Result := TObjectType.otHsplcIpSsasSetup
   else if value = 'GXDLMSHsplcMacSetup' then
     Result := TObjectType.otHsplcMacSetup
-  else if value = 'GXDLMSIec61334432LlcSetup' then
+  else if value = 'GXDLMSIecTwistedPairSetup' then
+    Result := TObjectType.otIecTwistedPairSetup
+  else if (value = 'GXDLMSIec61334432LlcSetup') or (value = 'GXDLMSIec61334_4_32LlcSetup') then
     Result := TObjectType.otIec61334_4_32LlcSetup
   else if value = 'GXDLMSIEC6205541Attributes' then
     Result := TObjectType.otIEC6205541Attributes

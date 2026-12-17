@@ -35,7 +35,7 @@ Gurux.DLMS.AccessMode, Gurux.DLMS.GXDLMSException, Gurux.DLMS.MethodAccessMode,
 Gurux.DLMS.DataType, Gurux.DLMS.ErrorCode, Gurux.DLMS.Priority, Gurux.DLMS.ServiceClass,
 Gurux.DLMS.Conformance, Gurux.DLMS.SecuritySuite, Gurux.DLMS.Authentication,
 Gurux.DLMS.InterfaceType, Gurux.DLMS.GXHdlcSettings, Gurux.DLMS.GXCiphering,
-Gurux.DLMS.HdlcFrameType, Gurux.DLMS.GXDateTime, Gurux.DLMS.GXDLMSGateway,
+Gurux.DLMS.HdlcFrameType, Gurux.DLMS.DateTimeSkips, Gurux.DLMS.GXDateTime, Gurux.DLMS.GXDLMSGateway,
 Gurux.DLMS.ConnectionState,
 Gurux.DLMS.Command,
 Gurux.DLMS.GetCommandType,
@@ -65,6 +65,7 @@ TValueEventArgs = class;
 TGXPlcSettings = class;
 
 TGXDLMSObject = class
+  FXmlFields: TGXXmlWriter;
   FDescription : String;
   //object attribute collection.
   FAttributes : TGXAttributeCollection;
@@ -555,7 +556,8 @@ end;
 
 implementation
 
-uses DateUtils,
+uses DateUtils, Gurux.DLMS.Objects.GXDLMSData, Gurux.DLMS.Objects.GXDLMSRegister,
+  Gurux.DLMS.Objects.GXDLMSClock, Gurux.DLMS.TUnit, Gurux.DLMS.Objects.GXCosemValue,
   TypInfo, Gurux.DLMS.GXDLMS,
   Gurux.DLMS.GXDLMSConverter, GXObjectFactory,
   Gurux.DLMS.Plc.Enums.PlcSourceAddress,
@@ -777,6 +779,7 @@ end;
 
 destructor TGXDLMSObject.Destroy;
 begin
+  FXmlFields.Free;
   inherited;
   if FAttributes <> Nil then
   begin
@@ -932,6 +935,104 @@ begin
 end;
 
 //Load objects values.
+function XmlNumberFormat: TFormatSettings;
+begin
+{$IFDEF FPC}
+  Result := DefaultFormatSettings;
+{$ELSE}
+  Result := TFormatSettings.Create;
+{$ENDIF}
+  Result.DecimalSeparator := '.';
+  Result.ThousandSeparator := #0;
+end;
+
+function ReadXmlScalar(Reader: TGXXmlReader; Obj: TGXDLMSObject): TValue;
+var
+  Kind: Integer;
+  Text: string;
+begin
+  Kind := StrToIntDef(Reader.Attribute('Type'), 0);
+  Text := Reader.ReadElementContentAsString('Value');
+  case Kind of
+    0: Result := TValue.Empty;
+    3: Result := TValue.From<Boolean>(StrToBool(Text));
+    5: Result := TValue.From<Integer>(StrToInt(Text));
+    6: Result := TValue.From<UInt32>(StrToUInt(Text));
+    9: Result := TValue.From<TBytes>(TGXByteBuffer.HexToBytes(Text));
+    10,12: Result := TValue.From<string>(Text);
+    15: Result := TValue.From<ShortInt>(StrToInt(Text));
+    16: Result := TValue.From<SmallInt>(StrToInt(Text));
+    17,22: Result := TValue.From<Byte>(StrToInt(Text));
+    18: Result := TValue.From<Word>(StrToInt(Text));
+    20: Result := TValue.From<Int64>(StrToInt64(Text));
+    21: Result := TValue.From<UInt64>(StrToUInt64(Text));
+    23: Result := TValue.From<Single>(StrToFloat(Text, XmlNumberFormat));
+    24: Result := TValue.From<Double>(StrToFloat(Text, XmlNumberFormat));
+    else raise EConvertError.CreateFmt('Unsupported XML scalar type %d', [Kind]);
+  end;
+  Obj.SetDataType(2, TDataType(Kind));
+end;
+
+procedure WriteXmlScalar(Writer: TGXXmlWriter; Obj: TGXDLMSObject; const Value: TValue);
+var Kind: Integer; Text: string;
+begin
+  if Value.IsEmpty then Exit;
+  Kind := Ord(Obj.GetDataType(2));
+  if Kind = 0 then Kind := Ord(TGXCosemValue.DataTypeOf(Value));
+  case Kind of
+    9: Text := TGXByteBuffer.ToHexString(Value.AsType<TBytes>);
+    23: Text := FloatToStr(Value.AsType<Single>, XmlNumberFormat);
+    24: Text := FloatToStr(Value.AsType<Double>, XmlNumberFormat);
+    3,5,6,10,12,15..18,20..22: Text := Value.ToString;
+    else raise EConvertError.CreateFmt('Unsupported XML scalar type %d', [Kind]);
+  end;
+  Writer.WriteScalar(Text, Kind);
+end;
+
+procedure ReadClockTime(Clock: TGXDLMSClock; const Text: string);
+var Settings: TFormatSettings; Stamp: string;
+    Hours, Minutes: Integer;
+    Skips: TDateTimeSkipsSet;
+begin
+  if Text = '' then Exit;
+  Settings := XmlNumberFormat;
+  Settings.ShortDateFormat := 'mm/dd/yyyy';
+  Settings.DateSeparator := '/';
+  Settings.TimeSeparator := ':';
+  Stamp := Copy(Text, 1, 19);
+  Clock.Time.Time := StrToDateTime(Stamp, Settings);
+  if Length(Text) = 19 then
+  begin
+    Skips := Clock.Time.Skip;
+    Skips.Add(TDateTimeSkips.dkDeviation);
+    Clock.Time.Skip := Skips;
+  end
+  else if Length(Text) = 25 then
+  begin
+    Hours := StrToInt(Copy(Text, 21, 2));
+    Minutes := StrToInt(Copy(Text, 24, 2));
+    if not (Text[20] in ['+', '-']) or (Text[23] <> ':') or
+       (Hours < 0) or (Minutes < 0) or (Minutes > 59) or
+       (Hours * 60 + Minutes > 840) then
+      raise EConvertError.Create(Text);
+    Minutes := Hours * 60 + Minutes;
+    if Text[20] = '+' then Minutes := -Minutes;
+    Clock.Time.TimeZone := Minutes;
+  end;
+end;
+
+function ClockXmlTime(Clock: TGXDLMSClock): string;
+var Offset: Integer;
+begin
+  Result := FormatDateTime('mm"/"dd"/"yyyy hh":"nn":"ss', Clock.Time.Time);
+  Offset := Clock.Time.TimeZone;
+  if not Clock.Time.Skip.Contains(TDateTimeSkips.dkDeviation) and (Abs(Offset) <= 840) then
+  begin
+    if Offset > 0 then Result := Result + '-' else Result := Result + '+';
+    Result := Result + Format('%.2d:%.2d', [Abs(Offset) div 60, Abs(Offset) mod 60]);
+  end;
+end;
+
 procedure TGXDLMSObjectCollection.Load(APath : String);
 var
   reader: TGXXmlReader;
@@ -959,6 +1060,18 @@ begin
           Add(obj);
           reader.Read();
         end
+        else if (target='Value') and (obj is TGXDLMSData) then
+          TGXDLMSData(obj).Value := ReadXmlScalar(reader, obj)
+        else if (target='Value') and (obj is TGXDLMSRegister) then
+          TGXDLMSRegister(obj).Value := ReadXmlScalar(reader, obj)
+        else if (target='Unit') and (obj is TGXDLMSRegister) then
+          TGXDLMSRegister(obj).&Unit := TUnit(reader.ReadElementContentAsInt(target))
+        else if (target='Scaler') and (obj is TGXDLMSRegister) then
+          TGXDLMSRegister(obj).Scaler := StrToFloat(reader.ReadElementContentAsString(target), XmlNumberFormat)
+        else if (target='Time') and (obj is TGXDLMSClock) then
+          ReadClockTime(TGXDLMSClock(obj), reader.ReadElementContentAsString(target))
+        else if (target='TimeZone') and (obj is TGXDLMSClock) then
+          TGXDLMSClock(obj).TimeZone := reader.ReadElementContentAsInt(target)
         else if 'SN' = target Then
             obj.ShortName := reader.ReadElementContentAsInt('SN')
         else if 'LN' = target Then
@@ -968,7 +1081,18 @@ begin
         else if 'Version' = target Then
             obj.Version := reader.ReadElementContentAsInt('Version')
         else
-          reader.read();
+        begin
+          // Keep unsupported fields in the object XML, never interpret their
+          // nested LN, Version or Value nodes as properties of the parent.
+          if obj = nil then raise EConvertError.Create('Expected a COSEM object');
+          if obj.FXmlFields = nil then
+          begin
+            obj.FXmlFields := TGXXmlWriter.Create;
+            obj.FXmlFields.WriteStartElement('Fields');
+          end;
+          obj.FXmlFields.CopyField(reader.FNode);
+          reader.SkipElement();
+        end;
       end
       else
         reader.read();
@@ -1006,6 +1130,21 @@ begin
         if it.description <> '' Then
           writer.WriteElementString('Description', it.Description);
 
+        writer.WriteFields(it.FXmlFields, True);
+        if it is TGXDLMSData then
+          WriteXmlScalar(writer, it, TGXDLMSData(it).Value)
+        else if it is TGXDLMSRegister then
+        begin
+          writer.WriteElementString('Unit', Ord(TGXDLMSRegister(it).&Unit));
+          writer.WriteElementString('Scaler', FloatToStr(TGXDLMSRegister(it).Scaler, XmlNumberFormat));
+          WriteXmlScalar(writer, it, TGXDLMSRegister(it).Value);
+        end
+        else if it is TGXDLMSClock then
+        begin
+          writer.WriteElementString('Time', ClockXmlTime(TGXDLMSClock(it)));
+          writer.WriteElementString('TimeZone', TGXDLMSClock(it).TimeZone);
+        end;
+        writer.WriteFields(it.FXmlFields, False);
         // Close object.
         writer.WriteEndElement();
       end;

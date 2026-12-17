@@ -59,12 +59,15 @@ TGXXmlReader = class
     constructor Create(APath: string);
     /// Returns the current node name; call only while IsEOF is false.
     function GetName: string;
+    function Attribute(const Name: string): string;
     /// True when the forward cursor has passed the document.
     function IsEOF: Boolean;
     /// True when the current node is an element.
     function IsStartElement: Boolean;
     /// Advances to the next node in document order without retaining prior nodes.
     procedure Read();
+    /// Advances past the entire current element, including nested object references.
+    procedure SkipElement();
     /// Reads the named current element as an integer; conversion errors propagate.
     function ReadElementContentAsInt(AName: string): Integer;
     /// Reads text from the named current element and advances past it.
@@ -87,6 +90,16 @@ begin
   FDOC.Active := true;
   if FDOC.ChildNodes.Count <> 0 then
     FNode := FDOC.ChildNodes[1];
+{$ENDIF}
+end;
+
+function TGXXmlReader.Attribute(const Name: string): string;
+begin
+  Result := '';
+{$IFDEF FPC}
+  if IsStartElement then Result := TDOMElement(FNode).GetAttribute(Name);
+{$ELSE}
+  if IsStartElement and FNode.HasAttribute(Name) then Result := FNode.Attributes[Name];
 {$ENDIF}
 end;
 
@@ -136,6 +149,17 @@ begin
 end;
 {$ENDIF}
 
+procedure TGXXmlReader.SkipElement();
+begin
+  if FNode = nil then Exit;
+{$IFDEF FPC}
+  FNode := GetNextNode(FNode);
+{$ELSE}
+  if FNode.NextSibling <> nil then FNode := FNode.NextSibling
+  else FNode := GetNextNode(FNode);
+{$ENDIF}
+end;
+
 procedure TGXXmlReader.Read();
 begin
 {$IFDEF FPC}
@@ -174,9 +198,8 @@ begin
 {$ELSE}
   if FNode.LocalName = AName then
   begin
-    Read();
     Result := FNode.Text;
-    Read();
+    SkipElement();
   end;
 {$ENDIF}
 end;

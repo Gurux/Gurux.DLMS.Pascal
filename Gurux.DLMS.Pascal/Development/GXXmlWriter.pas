@@ -49,10 +49,15 @@ TGXXmlWriter = class
 {$ENDIF}
   FDOC: TXMLDocument;
 public
+  /// Deep-copies one unmodelled XML field into the current element.
+  procedure CopyField(Node: {$IFDEF FPC}TDOMNode{$ELSE}IXMLNode{$ENDIF});
+  /// Write retained fields on the appropriate side of the typed properties.
+  procedure WriteFields(Source: TGXXmlWriter; AccessFields: Boolean);
   /// Creates an empty document; caller frees the writer.
   constructor Create;
   /// Opens a nested element, or the document root when the stack is empty.
   procedure WriteStartElement(AName: string);
+  procedure WriteScalar(const Text: string; DataType: Integer);
   /// Adds escaped text below the current open element.
   procedure WriteElementString(AName: string; AValue: string); overload;
   /// Adds a decimal integer below the current open element.
@@ -79,6 +84,44 @@ begin
   FDOC.Encoding := 'UTF-8';
   FElements := TList<IXMLNode>.Create;
 {$ENDIF}
+end;
+
+procedure TGXXmlWriter.CopyField(Node: {$IFDEF FPC}TDOMNode{$ELSE}IXMLNode{$ENDIF});
+begin
+{$IFDEF FPC}
+  FElements.Last.AppendChild(FDOC.ImportNode(Node, True));
+{$ELSE}
+  FElements.Last.ChildNodes.Add(Node.CloneNode(True));
+{$ENDIF}
+end;
+
+procedure TGXXmlWriter.WriteFields(Source: TGXXmlWriter; AccessFields: Boolean);
+var
+  Node: {$IFDEF FPC}TDOMNode{$ELSE}IXMLNode{$ENDIF};
+  Name: string;
+begin
+  if Source = nil then Exit;
+  Node := Source.FDOC.DocumentElement.FirstChild;
+  while Node <> nil do
+  begin
+    Name := Node.NodeName;
+    if ((Name = 'Access') or (Name = 'Access3') or (Name = 'MethodAccess') or
+        (Name = 'MethodAccess3')) = AccessFields then CopyField(Node);
+    Node := Node.NextSibling;
+  end;
+end;
+
+procedure TGXXmlWriter.WriteScalar(const Text: string; DataType: Integer);
+begin
+  WriteStartElement('Value');
+{$IFDEF FPC}
+  TDOMElement(FElements.Last).SetAttribute('Type', IntToStr(DataType));
+  FElements.Last.AppendChild(FDOC.CreateTextNode(Text));
+{$ELSE}
+  FElements.Last.Attributes['Type'] := IntToStr(DataType);
+  FElements.Last.Text := Text;
+{$ENDIF}
+  WriteEndElement();
 end;
 
 procedure TGXXmlWriter.WriteStartElement(AName: string);
