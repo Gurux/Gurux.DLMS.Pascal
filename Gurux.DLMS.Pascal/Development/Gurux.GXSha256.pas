@@ -25,6 +25,7 @@
   SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
   -------------------------------------------------------------------------- }
 
+/// SHA-256 message digests for Gurux byte buffers.
 unit Gurux.GXSha256;
 
 interface
@@ -143,7 +144,7 @@ begin
   for i := 0 to block_nb - 1 do
   begin
     sub_block := PByte(NativeUInt(block) + (i shl 6));
-    for j := 0 to 16 do
+    for j := 0 to 15 do
     begin
       PACK32(@sub_block[j shl 2], @w[j]);
     end;
@@ -170,38 +171,21 @@ begin
     end;
     for j := 0 to 7 do
     begin
-      h^ := h^ + wv[j];
-      Inc(h);
+      Inc(PCardinal(NativeUInt(h) + j * SizeOf(Cardinal))^, wv[j]);
     end;
   end;
 end;
 
 class procedure TGXSha256.Update(h: PCardinal; block: PByte; data: TGXByteBuffer; len: PInteger; totalLen: PInteger);
 var
-  block_nb, new_len, rem_len, tmp_len: Integer;
-  shifted_message: PByte;
+  Count: Integer;
 begin
-  tmp_len := 64 - (data.size - data.position);
-  if data.size < tmp_len Then
-    rem_len := data.size
-  else
-    rem_len := tmp_len;
-
-  System.Move(data.GetData()[0], block[data.position], rem_len);
-  if data.size - data.position < 64 Then
-  begin
-    data.position := data.size;
-    Exit;
-  end;
-  new_len := len^ - rem_len;
-  block_nb := Floor(new_len / 64);
-  shifted_message := @data.GetData()[rem_len];
-  Transform(h, block, 1);
-  Transform(h, shifted_message, block_nb);
-  rem_len := new_len Mod 64;
-  System.Move(shifted_message[block_nb shl 6], block, rem_len);
-  len^ := rem_len;
-  totalLen^ := totalLen^ + ((block_nb + 1) shl 6);
+  Count := (data.Size - data.Position) div 64;
+  totalLen^ := Count * 64;
+  len^ := data.Size - data.Position - totalLen^;
+  if Count <> 0 then Transform(h, @data.GetData()[data.Position], Count);
+  if len^ <> 0 then Move(data.GetData()[data.Position + totalLen^], block^, len^);
+  data.Position := data.Size;
 end;
 
 class procedure TGXSha256.Final(h: PCardinal; block : PByte; digest: PByte; len: Integer; totalLen: Integer);
