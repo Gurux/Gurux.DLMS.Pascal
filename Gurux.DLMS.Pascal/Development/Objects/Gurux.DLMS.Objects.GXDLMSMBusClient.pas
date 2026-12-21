@@ -29,7 +29,7 @@ unit Gurux.DLMS.Objects.GXDLMSMBusClient;
 
 interface
 
-uses GXCommon,
+uses GXCommon, Gurux.DLMS.IGXDLMSClient,
 SysUtils,
 Rtti,
 Generics.Collections,
@@ -41,7 +41,17 @@ GXByteBuffer,
   Gurux.DLMS.Compatibility;
 
 type
+TMBusClientValues = TArray<TValue>;
 TGXDLMSMBusClient = class(TGXDLMSObject)
+  private
+    FConfigurationExtension: Byte;
+    FInvocationStatus: TArray<TValue>;
+  public
+    /// COSEM attribute 15, version 2 and later.
+    property ConfigurationExtension: Byte read FConfigurationExtension write FConfigurationExtension;
+    /// COSEM attribute 16, version 2 and later.
+    property InvocationStatus: TArray<TValue> read FInvocationStatus write FInvocationStatus;
+  public
   private
   FMBusPortReference: string;
   FCaptureDefinition : TList<TPair<string, string>>;
@@ -91,6 +101,8 @@ TGXDLMSMBusClient = class(TGXDLMSObject)
 
   function GetAttributeIndexToRead(All: Boolean): TArray<Integer>;override;
   function GetAttributeCount: Integer;override;
+  function TransferSecurityInformation(Client: IGXDLMSClient; const Command: TBytes): TArray<TBytes>;
+  function InvocationsReset(Client: IGXDLMSClient; Selection: ShortInt): TArray<TBytes>;
   function GetMethodCount: Integer;override;
   function GetDataType(index: Integer): TDataType;override;
   function GetValue(e: TValueEventArgs): TValue;override;
@@ -143,6 +155,12 @@ begin
             FPrimaryAddress, FIdentificationNumber, FManufacturerID,
             FDataHeaderVersion, DeviceType, AccessNumber,
             FStatus, FAlarm, FConfiguration, TValue.From<TMBusEncryptionKeyStatus>(FEncryptionKeyStatus));
+  if Version >= 2 then
+  begin
+    SetLength(Result, 16);
+    Result[14] := FConfigurationExtension;
+    Result[15] := TValue.From<TMBusClientValues>(FInvocationStatus);
+  end;
 end;
 
 function TGXDLMSMBusClient.GetAttributeIndexToRead(All: Boolean): TArray<Integer>;
@@ -197,6 +215,11 @@ begin
       if all or CanRead(14) Then
         items.Add(14);
     end;
+    if Version >= 2 then
+    begin
+      if All or CanRead(15) then items.Add(15);
+      if All or CanRead(16) then items.Add(16);
+    end;
     Result := items.ToArray;
   finally
     FreeAndNil(items);
@@ -205,19 +228,39 @@ end;
 
 function TGXDLMSMBusClient.GetAttributeCount: Integer;
 begin
+  if Version >= 2 then begin Result := 16; Exit; end;
   if FVersion = 0 Then
     Result := 12
   else
     Result := 14;
 end;
 
+function TGXDLMSMBusClient.TransferSecurityInformation(Client: IGXDLMSClient; const Command: TBytes): TArray<TBytes>;
+begin
+  if Version < 2 then raise EArgumentException.Create('Invalid M-Bus version.');
+  Result := Client.Method(Self, 9, TValue.From<TBytes>(Command), TDataType.dtOctetString);
+end;
+
+function TGXDLMSMBusClient.InvocationsReset(Client: IGXDLMSClient; Selection: ShortInt): TArray<TBytes>;
+begin
+  if (Version < 2) or (Selection < 0) or (Selection > 3) then
+    raise EArgumentException.Create('Invalid M-Bus version or selection.');
+  Result := Client.Method(Self, 10, TValue.From<ShortInt>(Selection), TDataType.dtInt8);
+end;
+
 function TGXDLMSMBusClient.GetMethodCount: Integer;
 begin
+  if Version >= 2 then begin Result := 10; Exit; end;
   Result := 8;
 end;
 
 function TGXDLMSMBusClient.GetDataType(index: Integer): TDataType;
 begin
+  if Version >= 2 then
+    case index of
+      15: begin Result := TDataType.dtUInt8; Exit; end;
+      16: begin Result := TDataType.dtArray; Exit; end;
+    end;
   case index of
   1:Result := TDataType.dtOctetString;
   2: Result := TDataType.dtOctetString;
@@ -243,6 +286,11 @@ var
   buff: TGXByteBuffer;
   it : TPair<string, string>;
 begin
+  if Version >= 2 then
+    case e.Index of
+      15: begin Result := FConfigurationExtension; Exit; end;
+      16: begin Result := TValue.From<TMBusClientValues>(FInvocationStatus); Exit; end;
+    end;
   case e.Index of
   1: Result := TValue.From<TBytes>(TGXDLMSObject.GetLogicalName(FLogicalName));
   2: Result := TValue.From<TBytes>(TGXDLMSObject.GetLogicalName(MBusPortReference));
@@ -285,6 +333,11 @@ var
   it : TValue;
   tmp: TArray<TValue>;
 begin
+  if Version >= 2 then
+    case e.Index of
+      15: begin FConfigurationExtension := e.Value.AsInteger; Exit; end;
+      16: begin FInvocationStatus := e.Value.AsType<TMBusClientValues>(); Exit; end;
+    end;
   if (e.Index = 1) then
   begin
     FLogicalName := TGXCommon.ToLogicalName(e.Value);

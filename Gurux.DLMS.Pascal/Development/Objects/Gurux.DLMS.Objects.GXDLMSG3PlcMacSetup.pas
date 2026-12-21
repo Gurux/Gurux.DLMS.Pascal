@@ -41,6 +41,18 @@ type
   /// counted. Object-valued CHOICE alternatives remain caller owned.
   TGXDLMSG3PlcMacSetup = class(TGXDLMSObject)
   private
+    FMacPosRecentEntryThreshold: Byte;
+    FMacPosRecentEntries: Word;
+    FMacPreambleLength: Byte;
+  public
+    /// COSEM attribute 27, version 4 and later.
+    property MacPosRecentEntryThreshold: Byte read FMacPosRecentEntryThreshold write FMacPosRecentEntryThreshold;
+    /// COSEM attribute 28, version 4 and later.
+    property MacPosRecentEntries: Word read FMacPosRecentEntries write FMacPosRecentEntries;
+    /// COSEM attribute 29, version 4 and later.
+    property MacPreambleLength: Byte read FMacPreambleLength write FMacPreambleLength;
+  public
+  private
     FShortAddress: Word;
     FRcCoord: Word;
     FPANId: Word;
@@ -169,6 +181,9 @@ end;
 constructor TGXDLMSG3PlcMacSetup.Create(ln: string; sn: Word);
 begin
   inherited Create(TObjectType.otG3PlcMacSetup, ln, sn);
+  FMacPosRecentEntryThreshold := 120;
+  FMacPosRecentEntries := 1;
+  FMacPreambleLength := 8;
   Version := 3;
   FShortAddress := $FFFF;
   FRcCoord := $FFFF;
@@ -229,6 +244,7 @@ end;
 
 function TGXDLMSG3PlcMacSetup.GetAttributeCount: Integer;
 begin
+  if Version >= 4 then begin Result := 29; Exit; end;
   if Version <= 1 then
   begin
     Result := 22;
@@ -254,6 +270,12 @@ end;
 
 function TGXDLMSG3PlcMacSetup.GetDataType(Index: Integer): TDataType;
 begin
+  if Version >= 4 then
+    case index of
+      27: begin Result := TDataType.dtUInt8; Exit; end;
+      28: begin Result := TDataType.dtUInt16; Exit; end;
+      29: begin Result := TDataType.dtUInt8; Exit; end;
+    end;
   if (Index < 1) or (Index > GetAttributeCount) then
   begin
     raise EArgumentException.Create(SInvalidAttributeIndex);
@@ -344,10 +366,23 @@ begin
     26: Result[25] := FMacDuplicateDetectionTtl;
     end;
   end;
+  if Version >= 4 then
+  begin
+    SetLength(Result, 29);
+    Result[26] := FMacPosRecentEntryThreshold;
+    Result[27] := FMacPosRecentEntries;
+    Result[28] := FMacPreambleLength;
+  end;
 end;
 
 function TGXDLMSG3PlcMacSetup.GetValue(e: TValueEventArgs): TValue;
 begin
+  if Version >= 4 then
+    case e.Index of
+      27: begin Result := FMacPosRecentEntryThreshold; Exit; end;
+      28: begin Result := FMacPosRecentEntries; Exit; end;
+      29: begin Result := FMacPreambleLength; Exit; end;
+    end;
   Result := TValue.Empty;
   if (e.Index < 1) or (e.Index > GetAttributeCount) then
   begin
@@ -398,6 +433,12 @@ end;
 
 procedure TGXDLMSG3PlcMacSetup.SetValue(e: TValueEventArgs);
 begin
+  if Version >= 4 then
+    case e.Index of
+      27: begin FMacPosRecentEntryThreshold := e.Value.AsInteger; Exit; end;
+      28: begin FMacPosRecentEntries := e.Value.AsInteger; Exit; end;
+      29: begin FMacPreambleLength := e.Value.AsInteger; Exit; end;
+    end;
   if (e.Index < 1) or (e.Index > GetAttributeCount) then
   begin
     e.Error := TErrorCode.ecReadWriteDenied;

@@ -72,7 +72,7 @@ public
 end;
 
 implementation
-uses GXObjectFactory;
+uses GXObjectFactory, Gurux.DLMS.Objects.GXCosemValue;
 
 type
   // Named specialization for checked TValue boxing.
@@ -170,7 +170,7 @@ begin
     begin
         data.SetUInt8(Integer(TDataType.dtStructure));
         //Count
-        data.SetUInt8(4);
+        if Version >= 1 then data.SetUInt8(5) else data.SetUInt8(4);
         //ClassID
         TGXCommon.SetData(data, TDataType.dtUInt16, Integer(it.Target.ObjectType));
         //LN
@@ -179,6 +179,13 @@ begin
         TGXCommon.SetData(data, TDataType.dtInt8, it.AttributeIndex);
         //Selected Data Index
         TGXCommon.SetData(data, TDataType.dtUInt16, it.DataIndex);
+        if Version >= 1 then
+        begin
+          if it.Restriction.IsEmpty then
+            data.SetArray(TBytes.Create(2, 2, 22, 0, 0))
+          else
+            data.SetArray(TGXCosemValue.Encode(TGXDLMSCaptureObject.RestrictionSchema(it.Restriction, True), it.Restriction));
+        end;
     end;
     Result := data.ToArray();
   finally
@@ -208,12 +215,13 @@ var
   attributeIndex, dataIndex : Integer;
   obj : TGXDLMSObject;
   item: TGXDLMSCaptureObject;
+  OwnsTarget: Boolean;
 begin
   FCaptureObjects.Clear();
   for it in e.Value.AsType<TGXValueArray>() do
   begin
     tmp := it.AsType<TGXValueArray>();
-    if Length(tmp) <> 4 then
+    if Length(tmp) <> 4 + Ord(Version >= 1) then
       raise Exception.Create('Invalid structure format.');
 
     ot := tmp[0].AsInteger;
@@ -221,13 +229,21 @@ begin
     attributeIndex := tmp[2].AsInteger;
     dataIndex := tmp[3].AsInteger;
     obj := e.Settings.Objects.FindByLN(TObjectType(ot), ln);
-    if obj = Nil then
+    OwnsTarget := obj = nil;
+    if OwnsTarget then
     begin
       obj := TGXObjectFactory.CreateObject(ot);
       obj.LogicalName := ln;
     end;
-    item := TGXDLMSCaptureObject.Create(obj, attributeIndex, dataIndex);
-    FCaptureObjects.Add(item);
+    item := TGXDLMSCaptureObject.Create(obj, attributeIndex, dataIndex, OwnsTarget);
+    try
+      if Version >= 1 then
+        item.Restriction := TGXCosemValue.Normalize(TGXDLMSCaptureObject.RestrictionSchema(tmp[4], True), tmp[4]);
+      FCaptureObjects.Add(item);
+    except
+      item.Free;
+      raise;
+    end;
   end;
 end;
 

@@ -41,6 +41,60 @@ type
   /// counted. Object-valued CHOICE alternatives remain caller owned.
   TGXDLMSG3Plc6LoWPan = class(TGXDLMSObject)
   private
+    FDelayLowLqi: Word;
+    FDelayHighLqi: Word;
+    FRreqJitterLowLqi: Byte;
+    FRreqJitterHighLqi: Byte;
+    FTrickleDataEnabled: Boolean;
+    FTrickleLqiThresholdLow: Byte;
+    FTrickleStep: Byte;
+    FTrickleImin: Word;
+    FTrickleMaxKi: Byte;
+    FTrickleAdaptiveImin: Boolean;
+    FTrickleAdaptiveKi: Boolean;
+    FClusterTrickleEnabled: Boolean;
+    FClusterMinLqi: Byte;
+    FClusterTrickleK: Byte;
+    FClusterRreqRouteCostDeviation: Byte;
+    FClusterTrickleI: Word;
+    FTrickleLqiThresholdHigh: Byte;
+  public
+    /// COSEM attribute 24, version 4 and later.
+    property DelayLowLqi: Word read FDelayLowLqi write FDelayLowLqi;
+    /// COSEM attribute 25, version 4 and later.
+    property DelayHighLqi: Word read FDelayHighLqi write FDelayHighLqi;
+    /// COSEM attribute 26, version 4 and later.
+    property RreqJitterLowLqi: Byte read FRreqJitterLowLqi write FRreqJitterLowLqi;
+    /// COSEM attribute 27, version 4 and later.
+    property RreqJitterHighLqi: Byte read FRreqJitterHighLqi write FRreqJitterHighLqi;
+    /// COSEM attribute 28, version 4 and later.
+    property TrickleDataEnabled: Boolean read FTrickleDataEnabled write FTrickleDataEnabled;
+    /// COSEM attribute 29, version 4 and later.
+    property TrickleLqiThresholdLow: Byte read FTrickleLqiThresholdLow write FTrickleLqiThresholdLow;
+    /// COSEM attribute 30, version 4 and later.
+    property TrickleStep: Byte read FTrickleStep write FTrickleStep;
+    /// COSEM attribute 31, version 4 and later.
+    property TrickleImin: Word read FTrickleImin write FTrickleImin;
+    /// COSEM attribute 32, version 4 and later.
+    property TrickleMaxKi: Byte read FTrickleMaxKi write FTrickleMaxKi;
+    /// COSEM attribute 33, version 4 and later.
+    property TrickleAdaptiveImin: Boolean read FTrickleAdaptiveImin write FTrickleAdaptiveImin;
+    /// COSEM attribute 34, version 4 and later.
+    property TrickleAdaptiveKi: Boolean read FTrickleAdaptiveKi write FTrickleAdaptiveKi;
+    /// COSEM attribute 35, version 4 and later.
+    property ClusterTrickleEnabled: Boolean read FClusterTrickleEnabled write FClusterTrickleEnabled;
+    /// COSEM attribute 36, version 4 and later.
+    property ClusterMinLqi: Byte read FClusterMinLqi write FClusterMinLqi;
+    /// COSEM attribute 37, version 4 and later.
+    property ClusterTrickleK: Byte read FClusterTrickleK write FClusterTrickleK;
+    /// COSEM attribute 38, version 4 and later.
+    property ClusterRreqRouteCostDeviation: Byte read FClusterRreqRouteCostDeviation write FClusterRreqRouteCostDeviation;
+    /// COSEM attribute 39, version 4 and later.
+    property ClusterTrickleI: Word read FClusterTrickleI write FClusterTrickleI;
+    /// COSEM attribute 40, version 4 and later.
+    property TrickleLqiThresholdHigh: Byte read FTrickleLqiThresholdHigh write FTrickleLqiThresholdHigh;
+  public
+  private
     FMaxHops: Byte;
     FWeakLqiValue: Byte;
     FSecurityLevel: Byte;
@@ -155,6 +209,17 @@ end;
 constructor TGXDLMSG3Plc6LoWPan.Create(ln: string; sn: Word);
 begin
   inherited Create(TObjectType.otG3Plc6LoWPan, ln, sn);
+  FRreqJitterLowLqi := 52;
+  FRreqJitterHighLqi := 120;
+  FTrickleLqiThresholdLow := 80;
+  FTrickleStep := 1;
+  FTrickleImin := 1200;
+  FTrickleMaxKi := 3;
+  FTrickleAdaptiveImin := True;
+  FClusterMinLqi := 90;
+  FClusterTrickleK := 3;
+  FClusterRreqRouteCostDeviation := 4;
+  FTrickleLqiThresholdHigh := 90;
   Version := 3;
   FMaxHops := 8;
   FWeakLqiValue := 52;
@@ -210,6 +275,7 @@ end;
 
 function TGXDLMSG3Plc6LoWPan.GetAttributeCount: Integer;
 begin
+  if Version >= 4 then begin Result := 40; Exit; end;
   if Version <= 0 then
   begin
     Result := 16;
@@ -235,6 +301,26 @@ end;
 
 function TGXDLMSG3Plc6LoWPan.GetDataType(Index: Integer): TDataType;
 begin
+  if Version >= 4 then
+    case index of
+      24: begin Result := TDataType.dtUInt16; Exit; end;
+      25: begin Result := TDataType.dtUInt16; Exit; end;
+      26: begin Result := TDataType.dtUInt8; Exit; end;
+      27: begin Result := TDataType.dtUInt8; Exit; end;
+      28: begin Result := TDataType.dtBoolean; Exit; end;
+      29: begin Result := TDataType.dtUInt8; Exit; end;
+      30: begin Result := TDataType.dtUInt8; Exit; end;
+      31: begin Result := TDataType.dtUInt16; Exit; end;
+      32: begin Result := TDataType.dtUInt8; Exit; end;
+      33: begin Result := TDataType.dtBoolean; Exit; end;
+      34: begin Result := TDataType.dtBoolean; Exit; end;
+      35: begin Result := TDataType.dtBoolean; Exit; end;
+      36: begin Result := TDataType.dtUInt8; Exit; end;
+      37: begin Result := TDataType.dtUInt8; Exit; end;
+      38: begin Result := TDataType.dtUInt8; Exit; end;
+      39: begin Result := TDataType.dtUInt16; Exit; end;
+      40: begin Result := TDataType.dtUInt8; Exit; end;
+    end;
   if (Index < 1) or (Index > GetAttributeCount) then
   begin
     raise EArgumentException.Create(SInvalidAttributeIndex);
@@ -319,10 +405,51 @@ begin
     23: Result[22] := FHighLQI;
     end;
   end;
+  if Version >= 4 then
+  begin
+    SetLength(Result, 40);
+    Result[23] := FDelayLowLqi;
+    Result[24] := FDelayHighLqi;
+    Result[25] := FRreqJitterLowLqi;
+    Result[26] := FRreqJitterHighLqi;
+    Result[27] := FTrickleDataEnabled;
+    Result[28] := FTrickleLqiThresholdLow;
+    Result[29] := FTrickleStep;
+    Result[30] := FTrickleImin;
+    Result[31] := FTrickleMaxKi;
+    Result[32] := FTrickleAdaptiveImin;
+    Result[33] := FTrickleAdaptiveKi;
+    Result[34] := FClusterTrickleEnabled;
+    Result[35] := FClusterMinLqi;
+    Result[36] := FClusterTrickleK;
+    Result[37] := FClusterRreqRouteCostDeviation;
+    Result[38] := FClusterTrickleI;
+    Result[39] := FTrickleLqiThresholdHigh;
+  end;
 end;
 
 function TGXDLMSG3Plc6LoWPan.GetValue(e: TValueEventArgs): TValue;
 begin
+  if Version >= 4 then
+    case e.Index of
+      24: begin Result := FDelayLowLqi; Exit; end;
+      25: begin Result := FDelayHighLqi; Exit; end;
+      26: begin Result := FRreqJitterLowLqi; Exit; end;
+      27: begin Result := FRreqJitterHighLqi; Exit; end;
+      28: begin Result := FTrickleDataEnabled; Exit; end;
+      29: begin Result := FTrickleLqiThresholdLow; Exit; end;
+      30: begin Result := FTrickleStep; Exit; end;
+      31: begin Result := FTrickleImin; Exit; end;
+      32: begin Result := FTrickleMaxKi; Exit; end;
+      33: begin Result := FTrickleAdaptiveImin; Exit; end;
+      34: begin Result := FTrickleAdaptiveKi; Exit; end;
+      35: begin Result := FClusterTrickleEnabled; Exit; end;
+      36: begin Result := FClusterMinLqi; Exit; end;
+      37: begin Result := FClusterTrickleK; Exit; end;
+      38: begin Result := FClusterRreqRouteCostDeviation; Exit; end;
+      39: begin Result := FClusterTrickleI; Exit; end;
+      40: begin Result := FTrickleLqiThresholdHigh; Exit; end;
+    end;
   Result := TValue.Empty;
   if (e.Index < 1) or (e.Index > GetAttributeCount) then
   begin
@@ -385,6 +512,26 @@ end;
 
 procedure TGXDLMSG3Plc6LoWPan.SetValue(e: TValueEventArgs);
 begin
+  if Version >= 4 then
+    case e.Index of
+      24: begin FDelayLowLqi := e.Value.AsInteger; Exit; end;
+      25: begin FDelayHighLqi := e.Value.AsInteger; Exit; end;
+      26: begin FRreqJitterLowLqi := e.Value.AsInteger; Exit; end;
+      27: begin FRreqJitterHighLqi := e.Value.AsInteger; Exit; end;
+      28: begin FTrickleDataEnabled := e.Value.AsBoolean; Exit; end;
+      29: begin FTrickleLqiThresholdLow := e.Value.AsInteger; Exit; end;
+      30: begin FTrickleStep := e.Value.AsInteger; Exit; end;
+      31: begin FTrickleImin := e.Value.AsInteger; Exit; end;
+      32: begin FTrickleMaxKi := e.Value.AsInteger; Exit; end;
+      33: begin FTrickleAdaptiveImin := e.Value.AsBoolean; Exit; end;
+      34: begin FTrickleAdaptiveKi := e.Value.AsBoolean; Exit; end;
+      35: begin FClusterTrickleEnabled := e.Value.AsBoolean; Exit; end;
+      36: begin FClusterMinLqi := e.Value.AsInteger; Exit; end;
+      37: begin FClusterTrickleK := e.Value.AsInteger; Exit; end;
+      38: begin FClusterRreqRouteCostDeviation := e.Value.AsInteger; Exit; end;
+      39: begin FClusterTrickleI := e.Value.AsInteger; Exit; end;
+      40: begin FTrickleLqiThresholdHigh := e.Value.AsInteger; Exit; end;
+    end;
   if (e.Index < 1) or (e.Index > GetAttributeCount) then
   begin
     e.Error := TErrorCode.ecReadWriteDenied;

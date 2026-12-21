@@ -36,7 +36,14 @@ GXByteBuffer,
   Gurux.DLMS.Compatibility;
 
 type
+TAutoAnswerValues = TArray<TValue>;
 TGXDLMSAutoAnswer = class(TGXDLMSObject)
+  private
+    FAllowedCallers: TArray<TValue>;
+  public
+    /// COSEM attribute 7, version 2 and later.
+    property AllowedCallers: TArray<TValue> read FAllowedCallers write FAllowedCallers;
+  public
   FMode: TAutoConnectMode;
   FStatus : TAutoAnswerStatus;
   FNumberOfCalls, FNumberOfRingsInListeningWindow, FNumberOfRingsOutListeningWindow : Integer;
@@ -118,6 +125,11 @@ begin
   Result := TArray<TValue>.Create(FLogicalName, Integer(FMode), FListeningWindow, TValue.From<TAutoAnswerStatus>(FStatus),
                 FNumberOfCalls,
                 FNumberOfRingsInListeningWindow.ToString + '/' + FNumberOfRingsOutListeningWindow.ToString());
+  if Version >= 2 then
+  begin
+    SetLength(Result, 7);
+    Result[6] := TValue.From<TAutoAnswerValues>(FAllowedCallers);
+  end;
 end;
 
 function TGXDLMSAutoAnswer.GetAttributeIndexToRead(All: Boolean): TArray<Integer>;
@@ -150,6 +162,10 @@ begin
     if All or Not IsRead(6) Then
       items.Add(6);
 
+    if Version >= 2 then
+    begin
+      if All or CanRead(7) then items.Add(7);
+    end;
     Result := items.ToArray;
   finally
     FreeAndNil(items);
@@ -158,6 +174,7 @@ end;
 
 function TGXDLMSAutoAnswer.GetAttributeCount: Integer;
 begin
+  if Version >= 2 then begin Result := 7; Exit; end;
   Result := 6;
 end;
 
@@ -168,6 +185,10 @@ end;
 
 function TGXDLMSAutoAnswer.GetDataType(index: Integer): TDataType;
 begin
+  if Version >= 2 then
+    case index of
+      7: begin Result := TDataType.dtArray; Exit; end;
+    end;
   if (index = 1) then
   begin
     Result := TDataType.dtOctetString;
@@ -208,6 +229,10 @@ var
   data : TGXByteBuffer;
   it : TPair<TGXDateTime, TGXDateTime>;
 begin
+  if Version >= 2 then
+    case e.Index of
+      7: begin Result := TValue.From<TAutoAnswerValues>(FAllowedCallers); Exit; end;
+    end;
   if e.Index = 1 then
   begin
     Result := TValue.From<TBytes>(TGXDLMSObject.GetLogicalName(FLogicalName));
@@ -266,6 +291,10 @@ var
   item : TValue;
   start1,  end1 : TGXDateTime;
 begin
+  if Version >= 2 then
+    case e.Index of
+      7: begin FAllowedCallers := e.Value.AsType<TAutoAnswerValues>(); Exit; end;
+    end;
   if (e.Index = 1) then
   begin
     FLogicalName := TGXCommon.ToLogicalName(e.Value);

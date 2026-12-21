@@ -34,7 +34,7 @@ unit Gurux.DLMS.GXDLMSCaptureObject;
 
 interface
 
-uses Gurux.DLMS.GXDLMSObject;
+uses SysUtils, Rtti, Gurux.DLMS.GXDLMSObject, Gurux.DLMS.Compatibility;
 
 type
   TGXDLMSCaptureObject = class
@@ -44,28 +44,46 @@ private
   //Attribute Index of DLMS object in the profile generic table.
   FAttributeIndex: Byte;
   // Data index of DLMS object in the profile generic table.
-  FDataIndex: Byte;
+  FDataIndex: Word;
+  FRestriction: TValue;
+  FColumns: TValue;
   FFreeTargetOnDestroy: Boolean;
 public
     //Attribute Index of DLMS object in the profile generic table.
+    class function RestrictionSchema(const Value: TValue; Wide: Boolean): string; static;
+    property Restriction: TValue read FRestriction write FRestriction;
+    property Columns: TValue read FColumns write FColumns;
     property Target: TGXDLMSObject read FTarget write FTarget;
 
     //Attribute Index of DLMS object in the profile generic table.
     property AttributeIndex: Byte read FAttributeIndex write FAttributeIndex;
     // Data index of DLMS object in the profile generic table.
-    property DataIndex: Byte read FDataIndex write FDataIndex;
+    property DataIndex: Word read FDataIndex write FDataIndex;
     constructor Create();overload;
-    constructor Create(ATarget: TGXDLMSObject; AAttributeIndex: Byte; ADataIndex: Byte; AOwnsTarget: Boolean = False);overload;
+    constructor Create(ATarget: TGXDLMSObject; AAttributeIndex: Byte; ADataIndex: Word; AOwnsTarget: Boolean = False);overload;
     destructor Destroy; override;
 end;
 
 implementation
 
+class function TGXDLMSCaptureObject.RestrictionSchema(const Value: TValue; Wide: Boolean): string;
+var Fields: TGXValueArray;
+begin
+  Fields := Value.AsType<TGXValueArray>;
+  if Length(Fields) <> 2 then raise EArgumentException.Create('Invalid capture restriction');
+  case Fields[0].AsInteger of
+    0: Result := 's(22,0)';
+    1: Result := 's(22,s(9,9))';
+    2: if Wide then Result := 's(22,s(6,6))' else Result := 's(22,s(18,18))';
+    else raise EArgumentException.Create('Invalid capture restriction type');
+  end;
+end;
+
 constructor TGXDLMSCaptureObject.Create();
 begin
 end;
 
-constructor TGXDLMSCaptureObject.Create(ATarget: TGXDLMSObject; AAttributeIndex: Byte; ADataIndex: Byte; AOwnsTarget: Boolean = False);
+constructor TGXDLMSCaptureObject.Create(ATarget: TGXDLMSObject; AAttributeIndex: Byte; ADataIndex: Word; AOwnsTarget: Boolean = False);
 begin
   FTarget := ATarget;
   FAttributeIndex := AAttributeIndex;

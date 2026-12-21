@@ -35,7 +35,23 @@ Gurux.DLMS.GXDateTime, Gurux.DLMS.GXDLMSTarget, GXByteBuffer,
   Gurux.DLMS.Compatibility;
 
 type
+TParameterMonitorValues = TArray<TValue>;
 TGXDLMSParameterMonitor = class(TGXDLMSObject)
+  private
+    FParameterListName: TBytes;
+    FHashAlgorithmId: Byte;
+    FParameterValueDigest: TBytes;
+    FParameterValues: TArray<TValue>;
+  public
+    /// COSEM attribute 5, version 1 and later.
+    property ParameterListName: TBytes read FParameterListName write FParameterListName;
+    /// COSEM attribute 6, version 1 and later.
+    property HashAlgorithmId: Byte read FHashAlgorithmId write FHashAlgorithmId;
+    /// COSEM attribute 7, version 1 and later.
+    property ParameterValueDigest: TBytes read FParameterValueDigest write FParameterValueDigest;
+    /// COSEM attribute 8, version 1 and later.
+    property ParameterValues: TArray<TValue> read FParameterValues write FParameterValues;
+  public
     //Changed parameter.
     FChangedParameter: TGXDLMSTarget;
 
@@ -103,6 +119,14 @@ function TGXDLMSParameterMonitor.GetValues() : TArray<TValue>;
 begin
   Result := TArray<TValue>.Create(FLogicalName, FChangedParameter, FCaptureTime,
     FParameters);
+  if Version >= 1 then
+  begin
+    SetLength(Result, 8);
+    Result[4] := TValue.From<TBytes>(FParameterListName);
+    Result[5] := FHashAlgorithmId;
+    Result[6] := TValue.From<TBytes>(FParameterValueDigest);
+    Result[7] := TValue.From<TParameterMonitorValues>(FParameterValues);
+  end;
 end;
 
 function TGXDLMSParameterMonitor.GetAttributeIndexToRead(All: Boolean): TArray<Integer>;
@@ -123,6 +147,13 @@ begin
     //Parameters
     if All or CanRead(4) Then
       items.Add(4);
+    if Version >= 1 then
+    begin
+      if All or CanRead(5) then items.Add(5);
+      if All or CanRead(6) then items.Add(6);
+      if All or CanRead(7) then items.Add(7);
+      if All or CanRead(8) then items.Add(8);
+    end;
     Result := items.ToArray;
   finally
     FreeAndNil(items);
@@ -131,6 +162,7 @@ end;
 
 function TGXDLMSParameterMonitor.GetAttributeCount: Integer;
 begin
+  if Version >= 1 then begin Result := 8; Exit; end;
   Result := 4;
 end;
 
@@ -141,6 +173,13 @@ end;
 
 function TGXDLMSParameterMonitor.GetDataType(index: Integer): TDataType;
 begin
+  if Version >= 1 then
+    case index of
+      5: begin Result := TDataType.dtOctetString; Exit; end;
+      6: begin Result := TDataType.dtEnum; Exit; end;
+      7: begin Result := TDataType.dtOctetString; Exit; end;
+      8: begin Result := TDataType.dtStructure; Exit; end;
+    end;
  case index of
     1: Result := TDataType.dtOctetString;
     2: Result := TDataType.dtStructure;
@@ -157,6 +196,13 @@ var
   it: TGXDLMSTarget;
   emptyLn : array[0..5] of byte;
 begin
+  if Version >= 1 then
+    case e.Index of
+      5: begin Result := TValue.From<TBytes>(FParameterListName); Exit; end;
+      6: begin Result := FHashAlgorithmId; Exit; end;
+      7: begin Result := TValue.From<TBytes>(FParameterValueDigest); Exit; end;
+      8: begin Result := TValue.From<TParameterMonitorValues>(FParameterValues); Exit; end;
+    end;
   case e.Index Of
     1: Result := TValue.From<TBytes>(TGXDLMSObject.GetLogicalName(FLogicalName));
     2:
@@ -222,6 +268,13 @@ var
   ln: string;
   arr : TArray<TValue>;
 begin
+  if Version >= 1 then
+    case e.Index of
+      5: begin FParameterListName := e.Value.AsType<TBytes>(); Exit; end;
+      6: begin FHashAlgorithmId := e.Value.AsInteger; Exit; end;
+      7: begin FParameterValueDigest := e.Value.AsType<TBytes>(); Exit; end;
+      8: begin FParameterValues := e.Value.AsType<TParameterMonitorValues>(); Exit; end;
+    end;
 case e.Index of
   1: FLogicalName := TGXCommon.ToLogicalName(e.Value);
   2:

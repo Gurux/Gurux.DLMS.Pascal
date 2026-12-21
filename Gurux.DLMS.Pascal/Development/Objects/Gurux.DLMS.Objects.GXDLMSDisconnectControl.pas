@@ -29,7 +29,7 @@ unit Gurux.DLMS.Objects.GXDLMSDisconnectControl;
 
 interface
 
-uses GXCommon, SysUtils, Rtti, Generics.Collections,
+uses Gurux.DLMS.ErrorCode, GXCommon, SysUtils, Rtti, Generics.Collections,
 Gurux.DLMS.ObjectType, Gurux.DLMS.DataType,
 Gurux.DLMS.ControlMode, Gurux.DLMS.ControlState,
 Gurux.DLMS.GXDLMSObject, Gurux.DLMS.IGXDLMSClient,
@@ -55,6 +55,8 @@ public
   // Forces the disconnect control object into the 'connected' state if
   // a direct remote reconnection is enabled(control_mode = 2, 4).
   function RemoteReconnect(client: IGXDLMSClient) : TArray<TBytes>;
+  function ManualDisconnect(client: IGXDLMSClient) : TArray<TBytes>;
+  function ManualReconnect(client: IGXDLMSClient) : TArray<TBytes>;
 
   // Output state of COSEM Disconnect Control object.
   property OutputState: Boolean read FOutputState write FOutputState;
@@ -104,6 +106,18 @@ begin
   Result := client.Method(Self, 2, 0, TDataType.dtInt8);
 end;
 
+function TGXDLMSDisconnectControl.ManualDisconnect(client: IGXDLMSClient) : TArray<TBytes>;
+begin
+  if Version < 2 then raise EArgumentException.Create('Manual actions require Disconnect Control version 2.');
+  Result := client.Method(Self, 3, 0, TDataType.dtInt8);
+end;
+
+function TGXDLMSDisconnectControl.ManualReconnect(client: IGXDLMSClient) : TArray<TBytes>;
+begin
+  if Version < 2 then raise EArgumentException.Create('Manual actions require Disconnect Control version 2.');
+  Result := client.Method(Self, 4, 0, TDataType.dtInt8);
+end;
+
 function TGXDLMSDisconnectControl.GetValues() : TArray<TValue>;
 begin
   Result := TArray<TValue>.Create(FLogicalName, FOutputState,
@@ -141,7 +155,7 @@ end;
 
 function TGXDLMSDisconnectControl.GetMethodCount: Integer;
 begin
-  Result := 0;
+  if Version >= 2 then Result := 4 else Result := 2;
 end;
 
 function TGXDLMSDisconnectControl.GetDataType(index: Integer): TDataType;
@@ -211,8 +225,29 @@ begin
 end;
 
 function TGXDLMSDisconnectControl.Invoke(e: TValueEventArgs): TBytes;
+var Mode, Next: Integer;
 begin
-  raise Exception.Create('Invoke failed. Invalid attribute index.');
+  Result := nil;
+  if (Version < 2) or (e.Index < 1) or (e.Index > 4) then
+  begin
+    e.Error := TErrorCode.ecReadWriteDenied;
+    Exit;
+  end;
+  Mode := Ord(FControlMode);
+  Next := Ord(FControlState);
+  if Mode = 0 then Next := 1
+  else case e.Index of
+    1: Next := 0;
+    2: if Next = 0 then
+       begin
+         if Mode in [2,4,7] then Next := 1 else Next := 2;
+       end
+       else if (Next = 2) and (Mode = 7) then Next := 1;
+    3: if (Next = 1) and (Mode in [1,2,5]) then Next := 2;
+    4: if Next = 2 then Next := 1;
+  end;
+  FControlState := TControlState(Next);
+  FOutputState := Next = 1;
 end;
 
 end.

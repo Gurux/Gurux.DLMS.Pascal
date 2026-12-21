@@ -46,7 +46,7 @@ TGXDLMSPushSetup = class(TGXDLMSObject)
   FRandomisationStartInterval : WORD;
   FNumberOfRetries : byte;
   FRepetitionDelay : WORD;
-  FExtendedObjects, FProtectionParameters, FConfirmationParameters: TGXValueArray;
+  FProtectionParameters, FConfirmationParameters: TGXValueArray;
   FPortReference: string;
   FPushClientSap: ShortInt;
   FOperationMethod: Byte;
@@ -240,6 +240,21 @@ begin
   Result := TArray<TValue>.Create(FLogicalName, TValue.From<TGXPushSetupBoxed1>(FPushObjectList.ToArray()),
             FSendDestinationAndMethod, TValue.From<TGXPushSetupBoxed2>(FCommunicationWindow.ToArray()),
             FRandomisationStartInterval, FNumberOfRetries, FRepetitionDelay);
+  SetLength(Result, GetAttributeCount);
+  if Version > 0 then
+  begin
+    Result[7] := FPortReference;
+    Result[8] := FPushClientSap;
+    Result[9] := TValue.From<TGXValueArray>(FProtectionParameters);
+  end;
+  if Version > 1 then
+  begin
+    Result[6] := TValue.From<TGXValueArray>(TGXValueArray.Create(TValue.From<UInt16>(FDelayMin),
+      TValue.From<UInt16>(FDelayExponent), TValue.From<UInt16>(FDelayMax)));
+    Result[10] := FOperationMethod;
+    Result[11] := TValue.From<TGXValueArray>(FConfirmationParameters);
+    Result[12] := TValue.From<TBytes>(FLastConfirmation);
+  end;
 end;
 
 function TGXDLMSPushSetup.Activate(client: IGXDLMSClient) : TArray<TBytes>;
@@ -274,6 +289,18 @@ begin
     //RepetitionDelay
     if All or CanRead(7) then
       items.Add(7);
+    if Version > 0 then
+    begin
+      if All or CanRead(8) then items.Add(8);
+      if All or CanRead(9) then items.Add(9);
+      if All or CanRead(10) then items.Add(10);
+    end;
+    if Version > 1 then
+    begin
+      if All or CanRead(11) then items.Add(11);
+      if All or CanRead(12) then items.Add(12);
+      if All or CanRead(13) then items.Add(13);
+    end;
     Result := items.ToArray;
   finally
     FreeAndNil(items);
@@ -332,7 +359,6 @@ var
 begin
   if Version>0 then begin
    case e.Index of
-   2: if Version>1 then begin Result:=TValue.From<TBytes>(TGXCosemValue.Encode('a(s(18,9,15,18,s(22,*),a(s(18,9,15,18))))',TValue.From<TGXValueArray>(FExtendedObjects))); Exit; end;
    8: begin Result:=TValue.From<TBytes>(TGXCommon.GetLogicalName(FPortReference)); Exit; end;
    9: begin Result:=TValue.From<ShortInt>(FPushClientSap); Exit; end;
    10: begin Result:=TValue.From<TBytes>(TGXCosemValue.Encode('a(s(22,s(9,9,9,s(22,*))))',TValue.From<TGXValueArray>(FProtectionParameters))); Exit; end;
@@ -355,11 +381,17 @@ begin
       for it in FPushObjectList do
       begin
         buff.SetUInt8(Integer(TDataType.dtStructure));
-        buff.SetUInt8(4);
+        buff.SetUInt8(4 + Ord(Version >= 1) + Ord(Version >= 2));
         TGXCommon.SetData(buff, TDataType.dtUInt16, Integer(it.Target.ObjectType));
         TGXCommon.SetData(buff, TDataType.dtOctetString, TValue.From<TBytes>(TGXCommon.GetLogicalName(it.Target.LogicalName)));
         TGXCommon.SetData(buff, TDataType.dtInt8, it.AttributeIndex);
         TGXCommon.SetData(buff, TDataType.dtUInt16, it.DataIndex);
+        if Version >= 1 then
+          if it.Restriction.IsEmpty then buff.SetArray(TBytes.Create(2, 2, 22, 0, 0))
+          else buff.SetArray(TGXCosemValue.Encode(TGXDLMSCaptureObject.RestrictionSchema(it.Restriction, Version >= 3), it.Restriction));
+        if Version >= 2 then
+          if it.Columns.IsEmpty then buff.SetArray(TBytes.Create(1, 0))
+          else buff.SetArray(TGXCosemValue.Encode('a(s(18,9,15,18))', it.Columns));
       end;
       Result := TValue.From<TBytes>(buff.ToArray());
     end
@@ -412,7 +444,6 @@ var
 begin
   if Version>0 then begin
    case e.Index of
-   2: if Version>1 then begin FExtendedObjects:=TGXCosemValue.Normalize('a(s(18,9,15,18,s(22,*),a(s(18,9,15,18))))',e.Value).AsType<TGXValueArray>; Exit; end;
    8: begin FPortReference:=TGXCommon.ToLogicalName(e.Value); Exit; end;
    9: begin FPushClientSap:=e.Value.AsInteger; Exit; end;
    10: begin FProtectionParameters:=TGXCosemValue.Normalize('a(s(22,s(9,9,9,s(22,*))))',e.Value).AsType<TGXValueArray>; Exit; end;
@@ -437,6 +468,8 @@ begin
       for it in e.Value.AsType<TGXValueArray>() do
       begin
         tmp := it.AsType<TGXValueArray>();
+        if Length(tmp) <> 4 + Ord(Version >= 1) + Ord(Version >= 2) then
+          raise EArgumentException.Create('Invalid push capture definition');
         ot := tmp[0].AsInteger;
         ln := TGXCommon.ToLogicalName(tmp[1]);
         obj := e.Settings.Objects.FindByLN(TObjectType(ot), ln);
@@ -448,7 +481,14 @@ begin
         end
         else
           co := TGXDLMSCaptureObject.Create(obj, tmp[2].AsInteger, tmp[3].AsInteger);
-        PushObjectList.Add(co);
+        try
+          if Version >= 1 then co.Restriction := TGXCosemValue.Normalize(TGXDLMSCaptureObject.RestrictionSchema(tmp[4], Version >= 3), tmp[4]);
+          if Version >= 2 then co.Columns := TGXCosemValue.Normalize('a(s(18,9,15,18))', tmp[5]);
+          PushObjectList.Add(co);
+        except
+          co.Free;
+          raise;
+        end;
       end;
     end
   end
