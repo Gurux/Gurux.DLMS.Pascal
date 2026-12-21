@@ -136,7 +136,7 @@ end;
 
 function TGXDLMSSecuritySetup.GetMethodCount: Integer;
 begin
-  Result := 2;
+  if Version = 0 then Result := 2 else Result := 8;
 end;
 
 function TGXDLMSSecuritySetup.GetDataType(index: Integer): TDataType;

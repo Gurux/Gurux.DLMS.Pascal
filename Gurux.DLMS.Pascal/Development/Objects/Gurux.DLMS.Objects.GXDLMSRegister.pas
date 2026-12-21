@@ -199,7 +199,7 @@ begin
   else if e.Index = 2 then
   begin
     //If client set new value.
-    if FScaler <> 0 Then
+    if (FScaler <> 0) and not FValue.IsEmpty Then
     begin
       Result := TValue.From<Double>(FValue.AsCurrency / Scaler);
     end

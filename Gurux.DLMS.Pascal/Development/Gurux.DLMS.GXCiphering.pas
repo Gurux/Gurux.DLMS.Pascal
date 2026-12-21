@@ -63,6 +63,9 @@ TGXCiphering = class
   function get_DedicatedKey: TBytes;
   procedure set_DedicatedKey(Value: TBytes);
   public
+    // Enable V.44 only on negotiated associations. Requires USE_COMPRESSION.
+    UseCompression: Boolean;
+    MaxDecompressedSize: UInt32;
     constructor Create(systemTitle: TBytes); overload;
     constructor Create(frameCounter: UInt32; systemTitle: TBytes; blockCipherKey: TBytes;
       authenticationKey: TBytes); overload;
@@ -101,6 +104,9 @@ TGXCiphering = class
 end;
 
 implementation
+{$IFDEF USE_COMPRESSION}
+uses Gurux.Compression.Encoder;
+{$ENDIF}
 
 constructor TGXCiphering.Create(systemTitle: TBytes);
 begin
@@ -195,12 +201,34 @@ end;
 function TGXCiphering.Encrypt(tag: Byte; title: TBytes; data: TBytes): TBytes;
 var
   p: TAesGcmParameter;
+{$IFDEF USE_COMPRESSION}
+  Encoder: TGXV44Encoder;
+  PackedData: TBytes;
+{$ENDIF}
 begin
   if Security <> TSecurity.None Then
   begin
     p := TAesGcmParameter.Create(tag, FSecurity, FSecuritySuite,
         FInvocationCounter, title, FBlockCipherKey, FAuthenticationKey);
     try
+      if UseCompression and (Ord(FSecuritySuite) in [1,2]) and not (tag in [$21,$28,$41,$48]) then
+      begin
+{$IFDEF USE_COMPRESSION}
+        Encoder := TGXV44Encoder.Create;
+        try
+          PackedData := Encoder.Compress(data);
+        finally
+          Encoder.Free;
+        end;
+        if (Length(PackedData) > 0) and (Length(PackedData) < Length(data)) then
+        begin
+          p.CompressionBit := $80;
+          data := PackedData;
+        end;
+{$ELSE}
+        raise ESecurityError.Create('V.44 requires USE_COMPRESSION');
+{$ENDIF}
+      end;
       Result := TGXDLMSChippering.EncryptAesGcm(p, data);
     finally
       FreeAndNil(p);
@@ -220,6 +248,8 @@ var
 begin
   Result := TAesGcmParameter.Create(title, key, AuthenticationKey);
   try
+    Result.AllowCompression := UseCompression;
+    Result.MaxDecompressedSize := MaxDecompressedSize;
     try tmp := TGXDLMSChippering.DecryptAesGcm(Result, data);
     except on E: Exception do raise ESecurityError.Create(E.Message); end;
     data.Clear(); data.SetArray(tmp);

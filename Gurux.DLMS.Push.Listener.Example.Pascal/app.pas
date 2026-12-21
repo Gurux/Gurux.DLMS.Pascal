@@ -1,3 +1,31 @@
+{ --------------------------------------------------------------------------
+  Gurux Ltd
+
+  Copyright (c) Gurux Ltd.
+
+  This file is part of Gurux Device Framework.
+
+  Commit: $Format:%H$
+  Date:   $Format:%cI$
+
+  This software is available under either of the following licenses:
+
+  1. GNU General Public License, version 2 only (GPL-2.0-only).
+     See the LICENSE file included with this distribution.
+
+  2. A commercial license granted by Gurux Ltd under a separate written
+     agreement. Use under this option requires a valid commercial license
+     and is governed by the terms of that agreement.
+
+  If you have not obtained a commercial license from Gurux Ltd,
+  use of this software is governed by GPL-2.0-only.
+
+  Commercial licensing: https://www.gurux.fi/
+
+  SPDX-License-Identifier: GPL-2.0-only OR LicenseRef-Gurux-Commercial
+  -------------------------------------------------------------------------- }
+
+/// Delphi VCL push listener example. Media callbacks deliver DLMS notifications.
 unit app;
 
 interface
@@ -41,6 +69,8 @@ var
   Form3: TForm3;
 
 implementation
+
+uses Gurux.DLMS.Command;
 
 {$R *.dfm}
 
@@ -95,7 +125,7 @@ end;
 
 procedure TForm3.OnCreate(Sender: TObject);
 begin
-  Client := TGXDLMSClient.Create(True, -1, -1, TAuthentication.atNone, Nil, TInterfaceType.HDLC);
+  Client := TGXDLMSClient.Create(True, 0, 0, TAuthentication.atNone, Nil, TInterfaceType.HDLC);
   Reply:= TGXByteBuffer.Create();
   Notify := TGXReplyData.Create;
 end;
@@ -106,7 +136,7 @@ var
   RawBytes: TIdBytes;
   available: Longint;
   bytes: TBytes;
-  data: TGXReplyData;
+  frame: TBytes;
   xml: string;
   t: TGXDLMSTranslator;
 begin
@@ -125,14 +155,16 @@ begin
     Output.Lines.Add(TGXByteBuffer.ToHexString(bytes));
     reply.SetArray(bytes);
     //Example handles only notify messages.
-    data := TGXReplyData.Create;
-    Client.GetData(reply, data, Notify);
+    Client.GetData(reply, Notify, nil);
     // If all data is received.
     if (Notify.Complete) then
     begin
       reply.Clear();
       if Not notify.IsMoreData then
       begin
+        if (Notify.Command = TCommand.DataNotification) and ((Notify.InvokeId and $40000000) <> 0) then
+          for frame in Client.DataNotificationConfirm(Notify) do
+            AContext.Connection.IOHandler.Write(TIdBytes(frame));
         //Show data as XML.
         t := TGXDLMSTranslator.Create();
         xml := t.DataToXml(notify.Data);
@@ -140,8 +172,7 @@ begin
       end;
     end;
   finally
-    notify.Clear;
-    FreeAndNil(data);
+    if Notify.Complete and not Notify.IsMoreData then Notify.Clear;
     FreeAndNil(t);
   end;
 end;

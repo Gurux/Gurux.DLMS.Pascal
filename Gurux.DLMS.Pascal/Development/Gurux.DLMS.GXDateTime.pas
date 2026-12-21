@@ -68,6 +68,8 @@ type
     constructor Create(year: Integer; month: Integer; day: Integer; hour: Integer; minute: Integer; second: Integer; millisecond: Integer; dow: Integer); overload;
 
     /// Converts the meter wall time and deviation to the host's local wall time.
+    // National schedule selectors are wire values, not ISO weekdays.
+    property DateSelector: Byte read FDoW write FDoW;
     property LocalTime: TDateTime read GetLocalTime;
     //Get meter time.
     property Time: TDateTime read FValue write FValue;
@@ -406,7 +408,7 @@ begin
   end;
 
   case dow of
-    1 .. 7: FDoW := dow; // valid
+    1 .. 7, $DA, $DB, $DD: FDoW := dow; // valid
     $FF:
     begin
       FDoW := dow;
@@ -418,7 +420,7 @@ begin
 
   FValue := EncodeDateTime(year, month, day, hour, minute, second, millisecond);
 
-  if (dow <> DayOfTheWeek(FValue)) and (dow <> $FF) then
+  if (dow <> DayOfTheWeek(FValue)) and not (dow in [$FF, $DA, $DB, $DD]) then
     if not FSkip.Contains(TDateTimeSkips.dkYear) then
       raise Exception.CreateFmt('Illegal day of week used. %s is not the %d-th day of the week.',[self.toString, dow]);
 end;

@@ -273,6 +273,7 @@ begin
         if date.Skip.Contains(TDateTimeSkips.dkDeviation) Then
           tm.Skip.Add(TDateTimeSkips.dkDeviation);
 
+        if date.DateSelector in [$DA, $DB, $DD] then tm.DateSelector := date.DateSelector;
         tm.Extra := TDateTimeExtraInfo(Integer(tm.Extra) or Integer(date.Extra));
         FExecutionTime.Add(tm);
         FreeAndNil(date);

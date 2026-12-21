@@ -58,6 +58,11 @@ TGXDLMSPushSetup = class(TGXDLMSObject)
   FStarted: UInt64;
   FRetries: Integer;
   FProtectedPush: Boolean;
+  property PushConfirmation: TGXValueArray read FConfirmationParameters;
+  property DelayMin: UInt16 read FDelayMin;
+  property DelayExponent: UInt16 read FDelayExponent;
+  property DelayMax: UInt16 read FDelayMax;
+  property PushSap: ShortInt read FPushClientSap;
   property PushOperationMethod: Byte read FOperationMethod write FOperationMethod;
   property LastConfirmationDateTime: TBytes read FLastConfirmation;
   function ConfirmationPending: Boolean;
@@ -438,6 +443,8 @@ var
   tmp : TArray<TValue>;
   obj : TGXDLMSObject;
   starttm, endtm : TGXDateTime;
+  encodedDate: TGXByteBuffer;
+  rawDate: TBytes;
   co: TGXDLMSCaptureObject;
   ln: String;
   ot: WORD;
@@ -449,7 +456,20 @@ begin
    10: begin FProtectionParameters:=TGXCosemValue.Normalize('a(s(22,s(9,9,9,s(22,*))))',e.Value).AsType<TGXValueArray>; Exit; end;
    11: begin FOperationMethod:=e.Value.AsInteger; Exit; end;
    12: begin FConfirmationParameters:=TGXCosemValue.Normalize('s(25,6)',e.Value).AsType<TGXValueArray>; Exit; end;
-   13: begin FLastConfirmation:=e.Value.AsType<TBytes>; if Length(FLastConfirmation)<>12 then raise EArgumentException.Create('Date-time length'); Exit; end;
+   13: begin
+     if e.Value.IsObject and (e.Value.AsObject is TGXDateTime) then begin
+       encodedDate := TGXByteBuffer.Create;
+       try
+         TGXCommon.SetData(encodedDate, TDataType.dtDateTime, e.Value);
+         rawDate := encodedDate.SubArray(1, 12);
+       finally
+         encodedDate.Free;
+       end;
+     end else rawDate := e.Value.AsType<TBytes>;
+     if Length(rawDate) <> 12 then raise EArgumentException.Create('Date-time length');
+     FLastConfirmation := Copy(rawDate);
+     Exit;
+   end;
    end;
   end;
   if (Version>1) and (e.Index=7) then begin

@@ -53,7 +53,7 @@ strict private
 implementation
 uses Gurux.DLMS.DataType,
 Gurux.DLMS.GXDateTime,
-Gurux.DLMS.SecuritySuite;
+Gurux.DLMS.SecuritySuite{$IFDEF USE_COMPRESSION}, Gurux.Compression.Decoder{$ENDIF};
 
 class function TGXDLMSChippering.GetNonse(FrameCounter: UInt32; systemTitle: TBytes): TBytes;
 type
@@ -79,7 +79,7 @@ begin
   data := TGXByteBuffer.Create();
   try
     if (param.&Type = TCountType.Packet) then
-      data.SetUInt8(Byte(param.Security) or Byte(param.SecuritySuite));
+      data.SetUInt8(Byte(param.Security) or Byte(param.SecuritySuite) or param.CompressionBit);
 
     SetLength(tmp, 4);
     tmp[0] := ((param.InvocationCounter shr 24) and $FF);
@@ -167,7 +167,7 @@ var
   begin
     tmp2 := TGXByteBuffer.Create();
     try
-      tmp2.SetUInt8(Byte(param.Security) or Byte(param.SecuritySuite));
+      tmp2.SetUInt8(Byte(param.Security) or Byte(param.SecuritySuite) or param.CompressionBit);
       tmp2.SetArray(param.AuthenticationKey);
       tmp2.SetArray(param.GeneralHeader);
       tmp2.SetArray(plainText);
@@ -188,7 +188,7 @@ var
       begin
         tmp2 := TGXByteBuffer.Create();
         try
-          tmp2.SetUInt8(Byte(param.Security)or Byte(param.SecuritySuite));
+          tmp2.SetUInt8(Byte(param.Security)or Byte(param.SecuritySuite) or param.CompressionBit);
           tmp2.SetArray(param.AuthenticationKey);
           tmp2.SetArray(param.GeneralHeader);
           Result := tmp2.ToArray;
@@ -202,6 +202,28 @@ end;
 // Decrypt data.
 // p">Decryption parameters
 // Returns Decrypted data.
+function DecodePacket(P: TAesGcmParameter; const Data: TBytes): TBytes;
+{$IFDEF USE_COMPRESSION}
+var Decoder: TGXV44Decoder; Limit: UInt32;
+{$ENDIF}
+begin
+  if P.CompressionBit = 0 then Exit(Data);
+{$IFDEF USE_COMPRESSION}
+  Limit := P.MaxDecompressedSize;
+  if Limit = 0 then Limit := 65535;
+  Decoder := TGXV44Decoder.Create;
+  try
+    Result := Decoder.Decompress(Data);
+  finally
+    Decoder.Free;
+  end;
+  if (Length(Result) = 0) or (Length(Result) > Limit) then
+    raise TGXDLMSException.Create('Invalid decompressed length');
+{$ELSE}
+  raise TGXDLMSException.Create('V.44 requires USE_COMPRESSION');
+{$ENDIF}
+end;
+
 class function TGXDLMSChippering.DecryptAesGcm(p: TAesGcmParameter; data: TGXByteBuffer) :TBytes;
 var
   len, length: Integer;
@@ -331,6 +353,9 @@ begin
   //len :=
   TGXCommon.GetObjectCount(data);
   len := data.GetUInt8();
+  p.CompressionBit := len and $80;
+  if (p.CompressionBit <> 0) and (not p.AllowCompression or not ((len and 3) in [1,2])) then
+    raise TGXDLMSException.Create('Compression disabled for this association');
   p.SecuritySuite := TSecuritySuite(len and $3);
   p.Security := TSecurity(len and $30);
   p.InvocationCounter := data.GetUInt32();
@@ -346,7 +371,7 @@ begin
       EncryptAesGcm(p, encryptedData);
       if Not TGXDLMSChipperingStream.TagsEquals(tag, p.CountTag) Then
           raise TGXDLMSException.Create('Decrypt failed. Invalid tag.');
-      Result := encryptedData;
+      Result := DecodePacket(p, encryptedData);
       Exit;
   end;
   ciphertext := Nil;
@@ -380,7 +405,7 @@ begin
   finally
     FreeAndNil(gcm);
   end;
-  Result := ciphertext;
+  Result := DecodePacket(p, ciphertext);
 end;
 
 end.

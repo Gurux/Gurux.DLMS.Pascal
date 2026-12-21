@@ -54,6 +54,9 @@ type
   public
     /// Encoded general-ciphering header authenticated after the authentication key.
     /// The caller retains its array; assign before encryption or decryption.
+    CompressionBit: Byte;
+    AllowCompression: Boolean;
+    MaxDecompressedSize: UInt32;
     GeneralHeader: TBytes;
     xml: TGXDLMSTranslatorStructure;
     property Tag: Byte read FTag write FTag;

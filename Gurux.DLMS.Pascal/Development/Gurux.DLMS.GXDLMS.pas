@@ -436,6 +436,16 @@ begin
     if ciphering Then
         len := len + CIPHERING_HEADER_SIZE;
 
+    // GET includes a result choice. Block responses also encode the A-XDR data length.
+    if (p.Command = TCommand.GetResponse) and (p.Status = 0) and
+      ((Integer(p.Settings.NegotiatedConformance) and Integer(TConformance.cfGeneralBlockTransfer)) = 0) Then
+    begin
+      p.MultipleBlocks := p.MultipleBlocks or (reply.Size + 3 + len > p.Settings.MaxPduSize);
+      if p.MultipleBlocks Then
+        p.LastBlock := (p.Settings.Index = p.Settings.Count) and
+          (reply.Size + 8 + len + TGXCommon.GetObjectCountSizeInBytes(len) <= p.Settings.MaxPduSize);
+      Exit;
+    end;
     if p.MultipleBlocks = False Then
     begin
         // Add command type and invoke and priority.
@@ -567,7 +577,7 @@ begin
         end
         // Change request type If get response and multiple blocks is needed.
         else if p.Command = TCommand.GetResponse Then
-          if (p.MultipleBlocks) and (Integer(TConformance.cfGeneralBlockTransfer) = 0) Then
+          if (p.MultipleBlocks) and (Integer(p.Settings.NegotiatedConformance) and Integer(TConformance.cfGeneralBlockTransfer) = 0) Then
             if p.RequestType = 1 Then
               p.RequestType := 2;
         if p.Command <> TCommand.GeneralBlockTransfer Then
@@ -614,6 +624,10 @@ begin
           len := 0;
 
         totalLength := len + reply.Size;
+        if (p.Command = TCommand.GetResponse) and (p.Status = 0) Then
+        begin
+          totalLength := totalLength + TGXCommon.GetObjectCountSizeInBytes(len);
+        end;
         if ciphering = True Then
           totalLength := totalLength + CIPHERING_HEADER_SIZE;
 

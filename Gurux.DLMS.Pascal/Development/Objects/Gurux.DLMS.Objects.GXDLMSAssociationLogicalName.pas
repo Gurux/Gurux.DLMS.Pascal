@@ -345,20 +345,24 @@ var
   it : TGXDLMSObject;
 begin
   stream := TGXByteBuffer.Create;
-  stream.SetUInt8(Integer(TDataType.dtArray));
-  //Add count
-  cnt := FObjectList.Count;
-  TGXCommon.SetObjectCount(cnt, stream);
-  for it in FObjectList do
-  begin
-    stream.SetUInt8(Integer(TDataType.dtStructure));
-    stream.SetUInt8(4); //Count
-    TGXCommon.SetData(stream, TDataType.dtUInt16, Integer(it.ObjectType)); //ClassID
-    TGXCommon.SetData(stream, TDataType.dtUInt8, it.Version); //Version
-    TGXCommon.SetData(stream, TDataType.dtOctetString, TValue.From<TBytes>(TGXDLMSObject.GetLogicalName(it.LogicalName))); //LN
-    GetAccessRights(it, stream); //Access rights.
+  try
+    stream.SetUInt8(Integer(TDataType.dtArray));
+    //Add count
+    cnt := FObjectList.Count;
+    TGXCommon.SetObjectCount(cnt, stream);
+    for it in FObjectList do
+    begin
+      stream.SetUInt8(Integer(TDataType.dtStructure));
+      stream.SetUInt8(4); //Count
+      TGXCommon.SetData(stream, TDataType.dtUInt16, Integer(it.ObjectType)); //ClassID
+      TGXCommon.SetData(stream, TDataType.dtUInt8, it.Version); //Version
+      TGXCommon.SetData(stream, TDataType.dtOctetString, TValue.From<TBytes>(TGXDLMSObject.GetLogicalName(it.LogicalName))); //LN
+      GetAccessRights(it, stream); //Access rights.
+    end;
+    Result := stream.ToArray();
+  finally
+    stream.Free;
   end;
-  Result := stream.ToArray();
 end;
 
 procedure TGXDLMSAssociationLogicalName.GetAccessRights(item : TGXDLMSObject; data : TGXByteBuffer);
@@ -465,6 +469,7 @@ begin
   end
   else if e.Index = 2 Then
   begin
+    e.ByteArray := True;
     Result := TValue.From<TBytes>(GetObjects());
   end
   else if e.Index = 3 Then
@@ -754,9 +759,9 @@ begin
     end
     else if e.FSettings.Authentication = TAuthentication.atHighSHA256 Then
     begin
-        bb := TGXByteBuffer.Create(clientChallenge);
+        bb := TGXByteBuffer.Create();
         try
-          bb.SetArray(Secret);
+          bb.SetArray(FSecret);
           bb.SetArray(e.FSettings.SourceSystemTitle);
           bb.SetArray(e.FSettings.Cipher.SystemTitle);
           bb.SetArray(e.FSettings.StoCChallenge);
@@ -797,7 +802,7 @@ begin
             try
               if e.FSettings.Authentication = TAuthentication.atHighSHA256 Then
               begin
-                  bb.SetArray(Secret);
+                  bb.SetArray(FSecret);
               end;
               bb.SetArray(e.FSettings.Cipher.SystemTitle);
               bb.SetArray(e.FSettings.SourceSystemTitle);

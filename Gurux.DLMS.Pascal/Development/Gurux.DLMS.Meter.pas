@@ -27,13 +27,18 @@
 
 unit Gurux.DLMS.Meter;
 interface
-uses GXByteBuffer, Gurux.DLMS.Command, SysUtils, Classes, DateUtils, Generics.Collections, Rtti,
+uses Gurux.DLMS.SecuritySuite, GXByteBuffer, Gurux.DLMS.Command, SysUtils, Classes, DateUtils, Generics.Collections, Rtti,
   Gurux.DLMS.GXDLMSServer, Gurux.DLMS.GXDLMSObject, Gurux.DLMS.ObjectType,
   Gurux.DLMS.InterfaceType, Gurux.DLMS.Authentication, Gurux.DLMS.SourceDiagnostic,
   Gurux.DLMS.AccessMode, Gurux.DLMS.MethodAccessMode, Gurux.DLMS.Conformance,
   Gurux.DLMS.GXDLMSConnectionEventArgs, Gurux.DLMS.GXServerReply,
   Gurux.DLMS.Objects.GXDLMSAssociationLogicalName, Gurux.DLMS.Compatibility;
 type
+  TMeterRight = record
+    Sap, Index, Mode: Integer;
+    Ln: string;
+    IsMethod: Boolean;
+  end;
   TGXMeter = class(TGXDLMSServer)
   private
     FWriteDescriptor,FWriteData: TBytes;
@@ -44,6 +49,8 @@ type
     procedure HandleWriteBlock(Command: TCommand; Kind,Invoke: Byte; Data,Reply: TGXByteBuffer; CipheredCommand: TCommand);
     procedure HandleSetList(Invoke: Byte; Data,Reply: TGXByteBuffer; CipheredCommand: TCommand);
   private
+    FConfiguredSuite: TSecuritySuite;
+    FCompressionClients: TArray<Integer>;
     FSettingsFile: string;
     FPersist: Boolean;
     procedure SaveSettings;
@@ -65,23 +72,47 @@ type
     function WrapService(const Payload: TBytes; CipheredCommand: TCommand): TBytes;
     function ReadDescriptor(B: TGXByteBuffer; Selection: Boolean): TValueEventArgs;
     function ReadAttribute(E: TValueEventArgs): TBytes;
+  protected
+    procedure InitializeObjects(const Cache: TDictionary<string,TGXDLMSObject>); virtual;
+    procedure AddAssociation(Sap, Auth: Integer; const Ln: string; Ver: Integer; const Secret, Setup: string);
+    procedure SetPolicy(Sap, Policy: Integer);
+    procedure ApplyAccess(Sap: Integer); virtual;
+    function IsWritable(const Ln: string; Index: Integer): Boolean; virtual;
+    procedure GrantAttribute(Sap: Integer; const Ln: string; Index, Mode: Integer);
+    procedure GrantMethod(Sap: Integer; const Ln: string; Index, Mode: Integer);
+    procedure SetAttribute(const Ln: string; Index, Tag: Integer; const Value: TValue);
+    procedure SetEncoded(const Ln: string; Index: Integer; const Encoded: string);
+    function MeterOctets(const Encoded: string): TBytes;
     function HandleService(cmd: TCommand; data: TGXByteBuffer; reply: TGXByteBuffer; cipheredCommand: TCommand): Boolean; override;
   private
     FRoles: TDictionary<Integer,TGXDLMSAssociationLogicalName>;
     FPolicies: TDictionary<Integer,Integer>;
-    FRights: TDictionary<string,Integer>;
+    FRights: TList<TMeterRight>;
     FAlias: TGXDLMSAssociationLogicalName;
     FClient: Integer;
-    function Access(const Kind: string; e: TValueEventArgs): Integer;
+    procedure SelectAccess;
+    function AccessTarget(e: TValueEventArgs): TGXDLMSObject;
     function AssociationView: TBytes;
     procedure SetInitial(const Ln: string; Index: Integer; const Encoded: TBytes);
   public
+    /// Creates a meter using ASecuritySuite for ciphering and Security Setup.
+    /// Suite 2 requires 32-byte keys. Suites 0 and 1 require 16-byte keys.
+    /// Invalid suites and key lengths raise EArgumentException.
     constructor Create(AType: TInterfaceType; const ModelFile: string; MaxPdu, HdlcTx, HdlcRx: Integer;
-      const ServerTitle, ClientTitle, BlockKey, AuthKey, Kek: string; Persist, UseAccess, UseGbt: Boolean; const SettingsFile: string);
+      const ServerTitle, ClientTitle, BlockKey, AuthKey, Kek: string; Persist, UseAccess, UseGbt: Boolean; const SettingsFile: string;
+      ASecuritySuite: TSecuritySuite = TSecuritySuite.Suite0); overload;
+    /// Creates a meter using the overridden InitializeObjects method.
+    constructor Create(AType: TInterfaceType; MaxPdu, HdlcTx, HdlcRx: Integer;
+      const ServerTitle, ClientTitle, BlockKey, AuthKey, Kek: string; Persist, UseAccess, UseGbt: Boolean; const SettingsFile: string;
+      ASecuritySuite: TSecuritySuite = TSecuritySuite.Suite0); overload;
     destructor Destroy; override;
+    /// Client SAPs permitted to use V.44 with suite 1 or 2.
+    property CompressionClients: TArray<Integer> read FCompressionClients write FCompressionClients;
     procedure ConfigureFirmware(BlockSize,SlotSize: UInt32);
     function Process(const Data: TBytes): TBytes;
     function FindObject(objectType: TObjectType; sn: Integer; ln: string): TGXDLMSObject; override;
+    /// Selects the configured client association and restores the meter suite.
+    /// Returns False for unknown client or server addresses.
     function IsTarget(serverAddress, clientAddress: Integer): Boolean; override;
     function GetAttributeAccess(arg: TValueEventArgs): TAccessMode; override;
     function GetMethodAccess(arg: TValueEventArgs): TMethodAccessMode; override;
@@ -99,11 +130,12 @@ type
 implementation
 uses {$IFDEF FPC}Process,{$ENDIF} Gurux.DLMS.Objects.GXDLMSImageTransfer, GXFCS16, Math, GXObjectFactory, GXCommon, GXDataInfo, Gurux.DLMS.GXDLMS, Gurux.DLMS.GXSecure, Gurux.DLMS.GXDLMSChippering, Gurux.DLMS.AesGcmParameter, Gurux.DLMS.GXReplyData, Gurux.DLMS.Storage,
   Gurux.DLMS.ConnectionState, Gurux.DLMS.DataType, Gurux.DLMS.ErrorCode, Gurux.DLMS.GXCiphering,
-  Gurux.DLMS.Security, Gurux.DLMS.SecuritySuite, Gurux.DLMS.GXDateTime, Gurux.DLMS.AssociationStatus,
+  Gurux.DLMS.Security, Gurux.DLMS.GXDateTime, Gurux.DLMS.AssociationStatus,
   Gurux.DLMS.Enums.ApplicationContextName,
   Gurux.DLMS.Objects.GXDLMSSecuritySetup, Gurux.DLMS.Objects.GXDLMSClock,
   Gurux.DLMS.Objects.GXDLMSProfileGeneric, Gurux.DLMS.GXDLMSCaptureObject, Gurux.DLMS.Objects.GXCosemValue, Gurux.DLMS.Objects.GXDLMSData, Gurux.DLMS.Objects.GXDLMSHdlcSetup;
 var Shared: TDictionary<string,TGXDLMSObject>;
+    ActiveRole: TGXDLMSAssociationLogicalName;
     ClockTicks: TDictionary<string,UInt64>;
     ChangedObjects: TDictionary<string,Boolean>;
     ServerCounter: UInt32 = 1000000000;
@@ -117,11 +149,15 @@ begin
   SetLength(Result, Length(S) div 2);
   for I:=0 to High(Result) do Result[I]:=StrToInt('$'+Copy(S,I*2+1,2));
 end;
-function ProvisionKey(const Literal,Name: string): TBytes;
+function ProvisionKey(const Literal,Name: string; KeySize: Integer): TBytes;
 var Value: string;
 begin
  Value:=Literal; if Value='' then Value:=GetEnvironmentVariable(Name);
- Result:=Hex(Value); if Length(Result)<>16 then raise EArgumentException.Create('Set '+Name+' to a 16-byte hexadecimal key');
+ Result:=Hex(Value);
+ if Length(Result) <> KeySize then
+ begin
+  raise EArgumentException.CreateFmt('Set %s to a %d-byte hexadecimal key', [Name, KeySize]);
+ end;
 end;
 function Split(const S: string): TArray<string>;
 var L: TStringList; I: Integer;
@@ -130,13 +166,128 @@ begin
  try L.Delimiter:='|'; L.StrictDelimiter:=True; L.DelimitedText:=S;
  SetLength(Result,L.Count); for I:=0 to L.Count-1 do Result[I]:=L[I]; finally L.Free; end;
 end;
+procedure TGXMeter.AddAssociation(Sap, Auth: Integer; const Ln: string; Ver: Integer; const Secret, Setup: string);
+var A: TGXDLMSAssociationLogicalName;
+begin
+  A := TGXDLMSAssociationLogicalName.Create(Ln);
+  try
+    A.Version := Ver;
+    A.ClientSAP := Sap;
+    A.ServerSAP := 1;
+    A.AuthenticationMechanismName.MechanismId := TAuthentication(Auth);
+    A.Secret := Hex(Secret);
+    if (Length(A.Secret) = 0) and (A.AuthenticationMechanismName.MechanismId in
+      [TAuthentication.atLow,TAuthentication.atHigh,TAuthentication.atHighMD5,TAuthentication.atHighSHA1,TAuthentication.atHighSHA256]) then
+    begin
+      A.Secret := TEncoding.UTF8.GetBytes(GetEnvironmentVariable('GX_PASSWORD_' + IntToStr(Sap)));
+      if Length(A.Secret) = 0 then raise EArgumentException.Create('Missing password for SAP ' + IntToStr(Sap));
+    end;
+    A.SecuritySetupReference := Setup;
+    A.XDLMSContextInfo.MaxReceivePduSize := FSettings.MaxServerPDUSize;
+    A.XDLMSContextInfo.MaxSendPduSize := FSettings.MaxServerPDUSize;
+    if Auth = 0 then A.XDLMSContextInfo.Conformance := TConformance(NoneConformance)
+    else A.XDLMSContextInfo.Conformance := FSettings.ProposedConformance;
+    FRoles.Add(Sap, A);
+  except
+    A.Free;
+    raise;
+  end;
+  Items.Add(A);
+end;
+
+procedure TGXMeter.SetPolicy(Sap, Policy: Integer);
+begin
+  FPolicies.Add(Sap, Policy);
+end;
+
+procedure TGXMeter.ApplyAccess(Sap: Integer);
+begin
+end;
+
+function TGXMeter.IsWritable(const Ln: string; Index: Integer): Boolean;
+var R: TMeterRight;
+begin
+  for R in FRights do
+    if not R.IsMethod and (R.Ln = Ln) and (R.Index = Index) and ((R.Mode and 2) <> 0) then Exit(True);
+  Result := False;
+end;
+
+procedure TGXMeter.GrantAttribute(Sap: Integer; const Ln: string; Index, Mode: Integer);
+var Right: TMeterRight;
+begin
+  Right.Sap := Sap;
+  Right.Ln := Ln;
+  Right.Index := Index;
+  Right.Mode := Mode;
+  Right.IsMethod := False;
+  FRights.Add(Right);
+end;
+
+procedure TGXMeter.GrantMethod(Sap: Integer; const Ln: string; Index, Mode: Integer);
+var Right: TMeterRight;
+begin
+  Right.Sap := Sap;
+  Right.Ln := Ln;
+  Right.Index := Index;
+  Right.Mode := Mode;
+  Right.IsMethod := True;
+  FRights.Add(Right);
+end;
+
+function TGXMeter.MeterOctets(const Encoded: string): TBytes;
+begin
+  Result := Hex(Encoded);
+end;
+
+procedure TGXMeter.SetEncoded(const Ln: string; Index: Integer; const Encoded: string);
+begin
+  if not Shared.ContainsKey(Ln) then SetInitial(Ln, Index, Hex(Encoded));
+end;
+
+procedure TGXMeter.SetAttribute(const Ln: string; Index, Tag: Integer; const Value: TValue);
+var O: TGXDLMSObject; E: TValueEventArgs;
+begin
+  if Shared.ContainsKey(Ln) then Exit;
+  O := Items.FindByLN(TObjectType.otNone, Ln);
+  if O = nil then raise EArgumentException.Create('Initial object not found ' + Ln);
+  if (Ord(O.ObjectType) in [1,3]) and (Index = 2) then O.SetDataType(Index,TDataType(Tag));
+  E := TValueEventArgs.Create(FSettings, O, Index, 0, TValue.Empty);
+  try
+    E.Value := Value;
+    O.SetValue(E);
+    if E.Error <> TErrorCode.ecOk then raise EArgumentException.Create('Initial value denied ' + Ln);
+  finally
+    E.Free;
+  end;
+end;
+
+procedure TGXMeter.InitializeObjects(const Cache: TDictionary<string,TGXDLMSObject>);
+begin
+  raise EArgumentException.Create('A model file or an InitializeObjects override is required');
+end;
+
+constructor TGXMeter.Create(AType: TInterfaceType; MaxPdu, HdlcTx, HdlcRx: Integer;
+  const ServerTitle, ClientTitle, BlockKey, AuthKey, Kek: string; Persist, UseAccess, UseGbt: Boolean;
+  const SettingsFile: string; ASecuritySuite: TSecuritySuite);
+begin
+  Create(AType, '', MaxPdu, HdlcTx, HdlcRx, ServerTitle, ClientTitle, BlockKey, AuthKey,
+    Kek, Persist, UseAccess, UseGbt, SettingsFile, ASecuritySuite);
+end;
+
 constructor TGXMeter.Create(AType: TInterfaceType; const ModelFile: string; MaxPdu, HdlcTx, HdlcRx: Integer;
-  const ServerTitle, ClientTitle, BlockKey, AuthKey, Kek: string; Persist, UseAccess, UseGbt: Boolean; const SettingsFile: string);
+  const ServerTitle, ClientTitle, BlockKey, AuthKey, Kek: string; Persist, UseAccess, UseGbt: Boolean; const SettingsFile: string;
+  ASecuritySuite: TSecuritySuite);
 var Rows: TStringList; Row: string; R: TArray<string>; O, Existing: TGXDLMSObject;
     A: TGXDLMSAssociationLogicalName; S: TGXDLMSSecuritySetup; P: TPair<Integer,TGXDLMSAssociationLogicalName>;
-    I: Integer; B: TBytes; E: TValueEventArgs; Store: TFileStream; Counters: array[0..2] of UInt32;
+    I, KeySize: Integer; B: TBytes; E: TValueEventArgs; Store: TFileStream; Counters: array[0..2] of UInt32;
 begin
  inherited Create(True,AType);
+ case ASecuritySuite of
+  TSecuritySuite.Suite0, TSecuritySuite.Suite1: KeySize := 16;
+  TSecuritySuite.Suite2: KeySize := 32;
+ else
+  raise EArgumentException.Create('Unsupported security suite');
+ end;
  if not CountersLoaded then begin
   if FileExists('meter-pascal-counters.bin') then begin
    Store:=TFileStream.Create('meter-pascal-counters.bin',fmOpenRead);
@@ -151,18 +302,24 @@ begin
  end;
  FPersist:=Persist; FSettingsFile:=SettingsFile;
  FRoles:=TDictionary<Integer,TGXDLMSAssociationLogicalName>.Create;
- FPolicies:=TDictionary<Integer,Integer>.Create; FRights:=TDictionary<string,Integer>.Create;
+ FPolicies:=TDictionary<Integer,Integer>.Create; FRights:=TList<TMeterRight>.Create;
+ FConfiguredSuite := ASecuritySuite;
+ FSettings.Cipher.SecuritySuite := ASecuritySuite;
  FSettings.Cipher.SystemTitle:=Hex(ServerTitle);
- FSettings.Cipher.BlockCipherKey:=ProvisionKey(BlockKey,'GX_BLOCK_CIPHER_KEY'); FSettings.Cipher.AuthenticationKey:=ProvisionKey(AuthKey,'GX_AUTHENTICATION_KEY');
+ FSettings.Cipher.BlockCipherKey:=ProvisionKey(BlockKey,'GX_BLOCK_CIPHER_KEY', KeySize); FSettings.Cipher.AuthenticationKey:=ProvisionKey(AuthKey,'GX_AUTHENTICATION_KEY', KeySize);
+ FSettings.Cipher.MaxDecompressedSize := MaxPdu;
  FSettings.MaxServerPDUSize:=MaxPdu; FSettings.Hdlc.MaxInfoTX:=HdlcTx; FSettings.Hdlc.MaxInfoRX:=HdlcRx;
  FSettings.ProposedConformance:=TConformance($BA7804);
  if not UseAccess then FSettings.ProposedConformance:=TConformance(Ord(FSettings.ProposedConformance) and not $20000);
  if not UseGbt then FSettings.ProposedConformance:=TConformance(Ord(FSettings.ProposedConformance) and not 4);
  Rows:=TStringList.Create;
  try
+ if ModelFile = '' then InitializeObjects(Shared)
+ else begin
  Rows.LoadFromFile(ModelFile);
  for Row in Rows do begin
-  R:=Split(Row); if Length(R)=0 then Continue;
+  R := Split(Row);
+  if Length(R) = 0 then Continue;
   if R[0]='O' then begin
    if not Shared.TryGetValue(R[3],O) then begin
     O:=TGXObjectFactory.CreateObject(StrToInt(R[1]));
@@ -170,26 +327,15 @@ begin
     O.LogicalName:=R[3]; O.Version:=StrToInt(R[2]); O.ShortName:=StrToInt(R[4]);
    end;
    Items.Add(O);
-  end else if R[0]='L' then begin
-   A:=TGXDLMSAssociationLogicalName.Create(R[3]); A.Version:=StrToInt(R[4]);
-   A.ClientSAP:=StrToInt(R[1]); A.ServerSAP:=1;
-   A.AuthenticationMechanismName.MechanismId:=TAuthentication(StrToInt(R[2]));
-   A.Secret:=Hex(R[5]);
-   if (Length(A.Secret)=0) and (A.AuthenticationMechanismName.MechanismId in [TAuthentication.atLow,TAuthentication.atHigh]) then begin
-    A.Secret:=TEncoding.UTF8.GetBytes(GetEnvironmentVariable('GX_PASSWORD_'+R[1]));
-    if Length(A.Secret)=0 then raise EArgumentException.Create('Missing password for SAP '+R[1]);
-   end;
-   A.SecuritySetupReference:=R[6];
-   A.XDLMSContextInfo.MaxReceivePduSize:=MaxPdu; A.XDLMSContextInfo.MaxSendPduSize:=MaxPdu;
-   if StrToInt(R[2])=0 then A.XDLMSContextInfo.Conformance:=TConformance(NoneConformance)
-   else A.XDLMSContextInfo.Conformance:=FSettings.ProposedConformance;
-   FRoles.Add(A.ClientSAP,A); Items.Add(A);
-  end else if R[0]='S' then FPolicies.Add(StrToInt(R[1]),StrToInt(R[2]))
-  else if (R[0]='R') or (R[0]='M') then FRights.Add(R[0]+'|'+R[1]+'|'+R[2]+'|'+R[3],StrToInt(R[4]));
+  end else if R[0]='L' then AddAssociation(StrToInt(R[1]), StrToInt(R[2]), R[3], StrToInt(R[4]), R[5], R[6])
+  else if R[0]='S' then SetPolicy(StrToInt(R[1]),StrToInt(R[2]))
+  else if R[0]='R' then GrantAttribute(StrToInt(R[1]),R[2],StrToInt(R[3]),StrToInt(R[4]))
+  else if R[0]='M' then GrantMethod(StrToInt(R[1]),R[2],StrToInt(R[3]),StrToInt(R[4]));
  end;
- for Row in Rows do begin R:=Split(Row);
-  if (Length(R)>0) and (R[0]='V') and not Shared.ContainsKey(R[1]) then
-   SetInitial(R[1],StrToInt(R[2]),Hex(R[3]));
+ for Row in Rows do begin
+  R := Split(Row);
+  if (Length(R)>0) and (R[0]='V') then SetEncoded(R[1],StrToInt(R[2]),R[3]);
+ end;
  end;
  if (Shared.Count=0) and FPersist and FileExists(FSettingsFile) then begin
   Rows.LoadFromFile(FSettingsFile);
@@ -197,9 +343,15 @@ begin
  end;
  FAlias:=TGXDLMSAssociationLogicalName.Create('0.0.40.0.0.255'); FAlias.Version:=2; Items.Insert(0,FAlias);
  for O in Items do begin
+  if (O is TGXDLMSSecuritySetup) and Shared.ContainsKey(O.LogicalName) and
+     (TGXDLMSSecuritySetup(O).SecuritySuite <> ASecuritySuite) then
+  begin
+   raise EArgumentException.Create('Shared Security Setup has a different security suite');
+  end;
   if (O is TGXDLMSSecuritySetup) and not Shared.ContainsKey(O.LogicalName) then begin
    S:=TGXDLMSSecuritySetup(O); S.ServerSystemTitle:=Hex(ServerTitle); S.ClientSystemTitle:=Hex(ClientTitle);
-   S.Guek:=ProvisionKey(BlockKey,'GX_BLOCK_CIPHER_KEY'); S.Gak:=ProvisionKey(AuthKey,'GX_AUTHENTICATION_KEY'); S.Kek:=ProvisionKey(Kek,'GX_KEY_ENCRYPTION_KEY');
+   S.SecuritySuite := ASecuritySuite;
+   S.Guek:=ProvisionKey(BlockKey,'GX_BLOCK_CIPHER_KEY', KeySize); S.Gak:=ProvisionKey(AuthKey,'GX_AUTHENTICATION_KEY', KeySize); S.Kek:=ProvisionKey(Kek,'GX_KEY_ENCRYPTION_KEY', KeySize);
   end;
   if O is TGXDLMSHdlcSetup then begin
    Hdlc:=TGXDLMSHdlcSetup(O);
@@ -212,7 +364,11 @@ begin
   if not(O is TGXDLMSAssociationLogicalName) then begin
    if not Shared.ContainsKey(O.LogicalName) then Shared.Add(O.LogicalName,O);
    if (O is TGXDLMSClock) and not ClockTicks.ContainsKey(O.LogicalName) then begin
-    if not ChangedObjects.ContainsKey(O.LogicalName) then TGXDLMSClock(O).Time:=TGXDateTime.Create(Now); ClockTicks.Add(O.LogicalName,GetTickCount64);
+    if not ChangedObjects.ContainsKey(O.LogicalName) then begin
+      if TGXDLMSClock(O).Time = nil then TGXDLMSClock(O).Time := TGXDateTime.Create(Now)
+      else if YearOf(TGXDLMSClock(O).Time.Time) <= 1970 then TGXDLMSClock(O).Time.Time := Now;
+    end;
+    ClockTicks.Add(O.LogicalName,GetTickCount64);
    end;
   end;
  end;
@@ -231,7 +387,10 @@ begin
  B:=TGXByteBuffer.Create(Encoded); Info:=TGXDataInfo.Create;
  E:=TValueEventArgs.Create(FSettings,O,Index,0,TValue.Empty);
  try
-  E.Value:=TGXCommon.GetData(B,Info);
+  if (Ord(O.ObjectType)=40) and (Index=13) and (Length(Encoded)=13) and (Encoded[0]=25) then begin
+    E.Value:=TValue.From<TBytes>(Copy(Encoded,1,12));
+    Info.Complete:=True;
+  end else E.Value:=TGXCommon.GetData(B,Info);
   if not Info.Complete then raise Exception.Create('Incomplete AXDR initial value');
   if (Ord(O.ObjectType) in [1,3]) and (Index=2) then O.SetDataType(Index,TDataType(Encoded[0]));
   O.SetValue(E);
@@ -239,11 +398,17 @@ begin
  finally E.Free; Info.Free; B.Free; end;
 end;
 function TGXMeter.IsTarget(serverAddress,clientAddress: Integer): Boolean;
-var A: TGXDLMSAssociationLogicalName; S: TGXDLMSSecuritySetup;
+var Sap: Integer; A: TGXDLMSAssociationLogicalName; S: TGXDLMSSecuritySetup;
 begin
  Result:=(serverAddress=1) and FRoles.TryGetValue(clientAddress,A);
  if not Result then Exit;
- FClient:=clientAddress; SetAssignedAssociation(A);
+ FSettings.Cipher.UseCompression := False;
+ for Sap in FCompressionClients do
+   if Sap = clientAddress then FSettings.Cipher.UseCompression := True;
+ FClient:=clientAddress; FAlias.Version:=A.Version; SetAssignedAssociation(A);
+ SelectAccess;
+ // Changing associations clears the previous cipher suite.
+ FSettings.Cipher.SecuritySuite := FConfiguredSuite;
  FSettings.ProposedConformance:=A.XDLMSContextInfo.Conformance;
  S:=TGXDLMSSecuritySetup(Items.FindByLN(TObjectType.otSecuritySetup,A.SecuritySetupReference));
  if S<>nil then begin FSettings.Cipher.BlockCipherKey:=S.Guek; FSettings.Cipher.AuthenticationKey:=S.Gak; end;
@@ -253,21 +418,61 @@ begin
  if (ln='0.0.40.0.0.255') and FRoles.ContainsKey(FClient) then Result:=FRoles[FClient]
  else Result:=Items.FindByLN(objectType,ln);
 end;
-function TGXMeter.Access(const Kind: string; e: TValueEventArgs): Integer;
-var Ln,Key: string;
+// The event loop serializes clients sharing the same meter objects.
+procedure TGXMeter.SelectAccess;
+var
+  Target: TGXDLMSObject;
+  Role: TGXDLMSAssociationLogicalName;
+  R: TMeterRight;
+  I: Integer;
 begin
- Result:=0; if (e.Target=nil) or not FRoles.ContainsKey(FClient) then Exit;
- Ln:=e.Target.LogicalName; if Ln=FAlias.LogicalName then Ln:=FRoles[FClient].LogicalName;
- Key:=Kind+'|'+IntToStr(FClient)+'|'+Ln+'|'+IntToStr(e.Index);
- if not FRights.TryGetValue(Key,Result) then Result:=0;
- if (Kind='R') and ((Ord(FSettings.NegotiatedConformance) and $100000)=0) then Result:=Result and 1;
- if (Kind='M') and ((Ord(FSettings.NegotiatedConformance) and $800000)=0) and
-   not((e.Target is TGXDLMSAssociationLogicalName) and (e.Index=1)) then Result:=0;
+  if not FRoles.TryGetValue(FClient, Role) or (ActiveRole = Role) then Exit;
+  ActiveRole := nil;
+  for Target in Items do begin
+    for I := 1 to Target.GetAttributeCount do Target.SetAccess(I, TAccessMode.NoAccess);
+    for I := 1 to Target.GetMethodCount do Target.SetMethodAccess(I, TMethodAccessMode.NoAccess);
+  end;
+  ApplyAccess(FClient);
+  for R in FRights do begin
+    if R.Sap <> FClient then Continue;
+    Target := Items.FindByLN(TObjectType.otNone, R.Ln);
+    if Target = nil then Continue;
+    I := R.Index;
+    if not R.IsMethod then Target.SetAccess(I, TAccessMode(R.Mode))
+    else Target.SetMethodAccess(I, TMethodAccessMode(R.Mode));
+  end;
+  ActiveRole := Role;
 end;
+
+function TGXMeter.AccessTarget(e: TValueEventArgs): TGXDLMSObject;
+begin
+  Result := nil;
+  if (e.Target = nil) or not FRoles.ContainsKey(FClient) or (e.Index < 1) then Exit;
+  SelectAccess;
+  if e.Target = FAlias then Result := FRoles[FClient] else Result := e.Target;
+end;
+
 function TGXMeter.GetAttributeAccess(arg: TValueEventArgs): TAccessMode;
-begin Result:=TAccessMode(Access('R',arg)); end;
+var Target: TGXDLMSObject;
+begin
+  Target := AccessTarget(arg);
+  if (Target = nil) or (arg.Index > Target.GetAttributeCount) then Exit(TAccessMode.NoAccess);
+  Result := Target.GetAccess(arg.Index);
+  if (Ord(FSettings.NegotiatedConformance) and Ord(TConformance.cfSet)) = 0 then
+    Result := TAccessMode(Ord(Result) and 1);
+end;
+
 function TGXMeter.GetMethodAccess(arg: TValueEventArgs): TMethodAccessMode;
-begin Result:=TMethodAccessMode(Access('M',arg)); end;
+var Target: TGXDLMSObject;
+begin
+  Target := AccessTarget(arg);
+  if (Target = nil) or (arg.Index > Target.GetMethodCount) then Exit(TMethodAccessMode.NoAccess);
+  if ((Ord(FSettings.NegotiatedConformance) and Ord(TConformance.cfAction)) = 0) and
+    not ((Target is TGXDLMSAssociationLogicalName) and (arg.Index = 1)) then
+    Exit(TMethodAccessMode.NoAccess);
+  Result := Target.GetMethodAccess(arg.Index);
+end;
+
 function TGXMeter.ValidateAuthentication(authentication: TAuthentication; password: TBytes): TSourceDiagnostic;
 var A: TGXDLMSAssociationLogicalName; I,D: Integer;
 begin
@@ -297,14 +502,14 @@ begin
   for I:=1 to O.GetAttributeCount do begin
    E:=TValueEventArgs.Create(FSettings,O,I,0,TValue.Empty);
    try B.SetUInt8(2); B.SetUInt8(3); TGXCommon.SetData(B,TDataType.dtInt8,I);
-    TGXCommon.SetData(B,TDataType.dtEnum,Access('R',E)); B.SetUInt8(0);
+    TGXCommon.SetData(B,TDataType.dtEnum,Ord(GetAttributeAccess(E))); B.SetUInt8(0);
    finally E.Free; end;
   end;
   B.SetUInt8(1); TGXCommon.SetObjectCount(O.GetMethodCount,B);
   for I:=1 to O.GetMethodCount do begin
    E:=TValueEventArgs.Create(FSettings,O,I,0,TValue.Empty);
    try B.SetUInt8(2); B.SetUInt8(2); TGXCommon.SetData(B,TDataType.dtInt8,I);
-    TGXCommon.SetData(B,TDataType.dtEnum,Access('M',E)); finally E.Free; end;
+    TGXCommon.SetData(B,TDataType.dtEnum,Ord(GetMethodAccess(E))); finally E.Free; end;
   end;
  end;
  Result:=B.ToArray;
@@ -317,7 +522,10 @@ destructor TGXMeter.Destroy;
 var Pair: TPair<Integer,TGXDLMSAssociationLogicalName>;
 begin
  if FSettings<>nil then begin FSettings.Objects.OwnsObjects:=False; FSettings.Objects.Clear; end;
- if FRoles<>nil then for Pair in FRoles do Pair.Value.Free;
+ if FRoles<>nil then for Pair in FRoles do begin
+   if ActiveRole=Pair.Value then ActiveRole:=nil;
+   Pair.Value.Free;
+ end;
  FAlias.Free; FRoles.Free; FPolicies.Free; FRights.Free;
  inherited;
 end;
@@ -424,8 +632,10 @@ begin
    User.Clear; User.SetArray(UserInfo);
    P:=TAesGcmParameter.Create(FSettings.SourceSystemTitle,FSettings.Cipher.BlockCipherKey,FSettings.Cipher.AuthenticationKey);
    try
+    P.AllowCompression := FSettings.Cipher.UseCompression;
+    P.MaxDecompressedSize := FSettings.Cipher.MaxDecompressedSize;
     Decoded:=TGXDLMSChippering.DecryptAesGcm(P,User);
-    if (P.SecuritySuite<>TSecuritySuite.Suite0) or (Ord(P.Security)<>FPolicies[FClient]*16) or
+    if (P.SecuritySuite<>FConfiguredSuite) or (Ord(P.Security)<>FPolicies[FClient]*16) or
        (P.InvocationCounter<FSettings.ExpectedInvocationCounter) or (P.InvocationCounter=High(UInt32)) then Fail(13);
     FSettings.ExpectedInvocationCounter:=P.InvocationCounter+1; FSettings.Cipher.Security:=P.Security;
     UserInfo:=Decoded;
@@ -467,7 +677,7 @@ begin
  TLV(Body,$A2,TBytes.Create(2,1,Ord(not Accepted)));
  if Provider<>0 then TLV(Body,$A3,TBytes.Create($A2,3,2,1,Provider))
  else TLV(Body,$A3,TBytes.Create($A1,3,2,1,Diagnostic));
- if Accepted and ((Ord(FSettings.Authentication)=5) or (Context=3)) then TLV(Body,$A4,TBytes.Create(4,8)+FSettings.Cipher.SystemTitle);
+ if Accepted and ((FSettings.Authentication in [TAuthentication.atHighGMAC,TAuthentication.atHighSHA256]) or (Context=3)) then TLV(Body,$A4,TBytes.Create(4,8)+FSettings.Cipher.SystemTitle);
  if Accepted and (FSettings.Authentication>TAuthentication.atLow) then begin
   TLV(Body,$88,TBytes.Create(7,$80)); TLV(Body,$89,TBytes.Create($60,$85,$74,5,8,2,Ord(FSettings.Authentication)));
   TLV(Body,$AA,TBytes.Create($80,Length(FSettings.StoCChallenge))+FSettings.StoCChallenge);
@@ -573,11 +783,11 @@ begin
     case Kinds[I] of
     1: Encoded:=ReadAttribute(E);
     2: begin
-     if (E.Index<2) or (E.Index>E.Target.GetAttributeCount) or ((Access('R',E) and 2)=0) then E.Error:=TErrorCode.ecReadWriteDenied
+     if (E.Index<2) or (E.Index>E.Target.GetAttributeCount) or ((Ord(GetAttributeAccess(E)) and 2)=0) then E.Error:=TErrorCode.ecReadWriteDenied
      else begin PreWrite(TArray<TValueEventArgs>.Create(E)); if not E.Handled then E.Target.SetValue(E); PostWrite(TArray<TValueEventArgs>.Create(E)); end;
     end;
     3: begin
-     if (E.Index<1) or (E.Index>E.Target.GetMethodCount) or (Access('M',E)=0) then E.Error:=TErrorCode.ecReadWriteDenied
+     if (E.Index<1) or (E.Index>E.Target.GetMethodCount) or (Ord(GetMethodAccess(E))=0) then E.Error:=TErrorCode.ecReadWriteDenied
      else begin PreAction(TArray<TValueEventArgs>.Create(E)); if not E.Handled and (E.Error=TErrorCode.ecOk) then Encoded:=E.Target.Invoke(E); PostAction(TArray<TValueEventArgs>.Create(E)); end;
     end;
     end;
@@ -630,6 +840,7 @@ begin
  end;
  O:=FindObject(TObjectType(Ci),0,TGXCommon.ToLogicalName(Ln));
  Result:=TValueEventArgs.Create(FSettings,O,Id,Selector,Parameters);
+ Result.RequestedLogicalName:=Ln;
 end;
 function TGXMeter.ReadAttribute(E: TValueEventArgs): TBytes;
 var B: TGXByteBuffer; V: TValue;
@@ -637,7 +848,7 @@ begin
  Result:=nil;
  if E.Target=nil then E.Error:=TErrorCode.ecUndefinedObject
  else if (E.Index<1) or (E.Index>E.Target.GetAttributeCount) then E.Error:=TErrorCode.ecReadWriteDenied
- else if (Access('R',E) and 1)=0 then E.Error:=TErrorCode.ecReadWriteDenied
+ else if (Ord(GetAttributeAccess(E)) and 1)=0 then E.Error:=TErrorCode.ecReadWriteDenied
  else begin
   try
    PreRead(TArray<TValueEventArgs>.Create(E));
@@ -646,7 +857,7 @@ begin
    try
     if E.ByteArray then B.SetArray(V.AsType<TBytes>)
     else if (E.Target is TGXDLMSAssociationLogicalName) and (E.Index=1) then
-     TGXCommon.SetData(B,TDataType.dtOctetString,TValue.From<TBytes>(TBytes.Create(0,0,40,0,0,255)))
+     TGXCommon.SetData(B,TDataType.dtOctetString,TValue.From<TBytes>(E.RequestedLogicalName))
     else TGXDLMS.AppendData(E.Target,E.Index,B,V);
     Result:=B.ToArray;
    finally B.Free; end;
@@ -707,7 +918,7 @@ begin
   B.SetArray(TBytes.Create($C5,5,Invoke)); TGXCommon.SetObjectCount(Count,B);
   for E in Events do begin
    if E.Target=nil then E.Error:=TErrorCode.ecUndefinedObject
-   else if (E.Index<2) or (E.Index>E.Target.GetAttributeCount) or ((Access('R',E) and 2)=0) then E.Error:=TErrorCode.ecReadWriteDenied
+   else if (E.Index<2) or (E.Index>E.Target.GetAttributeCount) or ((Ord(GetAttributeAccess(E)) and 2)=0) then E.Error:=TErrorCode.ecReadWriteDenied
    else try
     PreWrite(TArray<TValueEventArgs>.Create(E)); if not E.Handled then E.Target.SetValue(E); PostWrite(TArray<TValueEventArgs>.Create(E));
    except on Ex: Exception do E.Error:=TErrorCode.ecReadWriteDenied; end;
@@ -795,7 +1006,7 @@ begin
    try E.Value:=TGXCommon.GetData(data,Info); if not Info.Complete then raise Exception.Create('Incomplete SET value'); finally Info.Free; end;
    if ((Ord(FSettings.Connected) and 2)=0) and not((E.Target is TGXDLMSAssociationLogicalName) and (E.Index=1)) then E.Error:=TErrorCode.ecReadWriteDenied
    else if E.Target=nil then E.Error:=TErrorCode.ecUndefinedObject
-   else if (E.Index<1) or (E.Index>E.Target.GetAttributeCount) or ((Access('R',E) and 2)=0) then E.Error:=TErrorCode.ecReadWriteDenied
+   else if (E.Index<1) or (E.Index>E.Target.GetAttributeCount) or ((Ord(GetAttributeAccess(E)) and 2)=0) then E.Error:=TErrorCode.ecReadWriteDenied
    else begin
     Events:=TArray<TValueEventArgs>.Create(E); PreWrite(Events);
     if not E.Handled then E.Target.SetValue(E); PostWrite(Events);
@@ -812,7 +1023,7 @@ begin
    Encoded:=nil;
    if ((Ord(FSettings.Connected) and 2)=0) and not((E.Target is TGXDLMSAssociationLogicalName) and (E.Index=1)) then E.Error:=TErrorCode.ecReadWriteDenied
    else if E.Target=nil then E.Error:=TErrorCode.ecUndefinedObject
-   else if (E.Index<1) or (E.Index>E.Target.GetMethodCount) or (Access('M',E)=0) then E.Error:=TErrorCode.ecReadWriteDenied
+   else if (E.Index<1) or (E.Index>E.Target.GetMethodCount) or (Ord(GetMethodAccess(E))=0) then E.Error:=TErrorCode.ecReadWriteDenied
    else begin
     Events:=TArray<TValueEventArgs>.Create(E); PreAction(Events);
     if (E.Error=TErrorCode.ecOk) and not E.Handled then Encoded:=E.Target.Invoke(E);
@@ -953,18 +1164,17 @@ begin
 end;
 
 procedure TGXMeter.SaveSettings;
-var Saved: TStringList; Key,Line: string; Parts: TArray<string>; E: TValueEventArgs;
+var Saved: TStringList; Line: string; E: TValueEventArgs;
     O: TGXDLMSObject; B: TGXByteBuffer; V: TValue; Encoded: TBytes; Index: Integer;
 begin
  if not FPersist then Exit;
  Saved:=TStringList.Create; B:=TGXByteBuffer.Create;
  try
-  for Key in FRights.Keys do begin
-   Parts:=Split(Key);
-   if (Parts[0]<>'R') or ((FRights[Key] and 2)=0) then Continue;
-   O:=Items.FindByLN(TObjectType.otNone,Parts[2]);
-   if (O=nil) or not ChangedObjects.ContainsKey(Parts[2]) or (O is TGXDLMSAssociationLogicalName) or (O is TGXDLMSSecuritySetup) then Continue;
-   Index:=StrToInt(Parts[3]); if (O is TGXDLMSProfileGeneric) and (Index in [2,7]) then Continue;
+  for O in Items do begin
+   if not ChangedObjects.ContainsKey(O.LogicalName) or (O is TGXDLMSAssociationLogicalName) or (O is TGXDLMSSecuritySetup) then Continue;
+   for Index := 1 to O.GetAttributeCount do begin
+   if not IsWritable(O.LogicalName, Index) then Continue;
+   if (O is TGXDLMSProfileGeneric) and (Index in [2,7]) then Continue;
    E:=TValueEventArgs.Create(FSettings,O,Index,0,TValue.Empty);
    try
     B.Clear; PreRead(TArray<TValueEventArgs>.Create(E));
@@ -973,6 +1183,7 @@ begin
     Encoded:=B.ToArray; Line:=O.LogicalName+'|'+IntToStr(Index)+'|'+TGXCommon.ToHexString(Encoded,False,0,Length(Encoded));
     if Saved.IndexOf(Line)<0 then Saved.Add(Line);
    finally E.Free; end;
+  end;
   end;
   Encoded:=TEncoding.UTF8.GetBytes(Saved.Text); AtomicWrite(FSettingsFile,Encoded);
  finally B.Free; Saved.Free; end;
@@ -1011,7 +1222,7 @@ begin
  if (E.Target is TGXDLMSAssociationLogicalName) and (E.Index=1) and
    (FSettings.Authentication=TAuthentication.atHighGMAC) then begin
   Proof:=E.Parameters.AsType<TBytes>;
-  if (Length(Proof)<>17) or (Proof[0]<>$10) then E.Error:=TErrorCode.ecReadWriteDenied
+  if (Length(Proof)<>17) or (Proof[0]<>($10 or Ord(FConfiguredSuite))) then E.Error:=TErrorCode.ecReadWriteDenied
   else begin
    Counter:=(UInt32(Proof[1]) shl 24) or (UInt32(Proof[2]) shl 16) or (UInt32(Proof[3]) shl 8) or Proof[4];
    if Counter<FReceiveFloor then E.Error:=TErrorCode.ecReadWriteDenied;

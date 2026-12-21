@@ -728,7 +728,7 @@ begin
   FSettings.EphemeralBroadcastBlockCipherKey := Nil;
   FSettings.EphemeralAuthenticationKey := Nil;
   FSettings.EphemeralKek := Nil;
-  FTransaction := Nil;
+  FreeAndNil(FTransaction);
   FSettings.BlockIndex := 1;
   FSettings.Count := 0;
   FSettings.Index := 0;

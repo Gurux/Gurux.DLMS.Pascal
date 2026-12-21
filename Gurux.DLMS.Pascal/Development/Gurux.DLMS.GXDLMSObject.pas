@@ -166,6 +166,7 @@ end;
 
  //
   TValueEventArgs = class
+    RequestedLogicalName: TBytes;
     // Target COSEM object.
     FTarget: TGXDLMSObject;
     // Attribute index of queried object.

@@ -282,6 +282,11 @@ begin
     end;
     Exit;
   end;
+  if server.GetTransaction() <> Nil Then
+  begin
+    server.GetTransaction().Free;
+    server.SetTransaction(Nil);
+  end;
   if selection <> 0 Then
   begin
     parameters := TGXCommon.GetData(data, info);
@@ -328,7 +333,7 @@ begin
             if ((obj is TGXDLMSAssociationLogicalName)
                     or (obj is TGXDLMSAssociationShortName)) and (attributeIndex = 1) Then
             begin
-                TGXDLMS.AppendData(obj, attributeIndex, bb, TValue.From<TBytes>(TBytes.Create(0, 0, 40, 0, 0, 255)));
+                TGXDLMS.AppendData(obj, attributeIndex, bb, TValue.From<TBytes>(ln));
             end
             else
             begin
@@ -356,11 +361,14 @@ begin
         end;
     end;
     p := TGXDLMSLNParameters.Create(settings, e.InvokeId, TCommand.GetResponse, 1, Nil, bb, BYTE(status), cipheredCommand);
-    p.AccessMode := mode;
-    TGXDLMS.GetLNPdu(p, replyData);
-    if (settings.Count <> settings.Index) or (bb.Size <> bb.Position) Then
-    begin
-     //TODO: server.Transaction := TGXDLMSLongTransaction.Create(args, TCommand.GetRequest, bb);
+    try
+      p.AccessMode := mode;
+      TGXDLMS.GetLNPdu(p, replyData);
+      // The association list is already encoded. Keep only the unread bytes.
+      if (p.Command = TCommand.GetResponse) and (bb.Available <> 0) Then
+        server.SetTransaction(TGXDLMSLongTransaction.Create(Nil, TCommand.GetRequest, bb));
+    finally
+      p.Free;
     end;
    finally
    FreeAndNil(bb);
@@ -379,15 +387,48 @@ class procedure TGXDLMSLNCommandHandler.GetRequestNextDataBlock(
     cipheredCommand: TCommand);
 var
   index: LONGWORD;
+  transaction: TGXDLMSLongTransaction;
+  p: TGXDLMSLNParameters;
+  status: TErrorCode;
 begin
-  if Not streaming Then
+  if streaming Then
+    Exit;
+  index := data.GetUInt32();
+  if xml <> Nil Then
   begin
-      // Get block index.
-      index := data.GetUInt32();
-      if xml <> Nil Then
-      begin
-        xml.AppendLine(LONGWORD(TTranslatorTags.BlockNumber), '', xml.IntegerToHex(index, 8));
-      end;
+    xml.AppendLine(LONGWORD(TTranslatorTags.BlockNumber), '', xml.IntegerToHex(index, 8));
+    Exit;
+  end;
+  transaction := server.GetTransaction();
+  status := TErrorCode.ecOk;
+  if (transaction = Nil) or (transaction.Command <> TCommand.GetRequest) Then
+    status := TErrorCode.ecNoLongGetOrReadInProgress
+  else if index <> settings.BlockIndex Then
+    status := TErrorCode.ecDataBlockNumberInvalid;
+  if status <> TErrorCode.ecOk Then
+  begin
+    p := TGXDLMSLNParameters.Create(settings, invokeID, TCommand.GetResponse, 1, Nil, Nil, Byte(status), cipheredCommand);
+    try
+      p.MultipleBlocks := False;
+      TGXDLMS.GetLNPdu(p, replyData);
+    finally
+      p.Free;
+    end;
+    Exit;
+  end;
+  settings.IncreaseBlockIndex();
+  p := TGXDLMSLNParameters.Create(settings, invokeID, TCommand.GetResponse, 2, Nil, transaction.Data, 0, cipheredCommand);
+  try
+    p.MultipleBlocks := True;
+    TGXDLMS.GetLNPdu(p, replyData);
+    if transaction.Data.Available = 0 Then
+    begin
+      server.SetTransaction(Nil);
+      transaction.Free;
+      settings.ResetBlockIndex();
+    end;
+  finally
+    p.Free;
   end;
 end;
 

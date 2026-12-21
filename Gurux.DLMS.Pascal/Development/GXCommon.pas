@@ -1662,7 +1662,9 @@ var
   tm: TDateTime;
   skip: TDateTimeSkipsSet;
 begin
-if (value.IsType<TTime>()) Then
+  if value.IsObject and (value.AsObject is TGXTime) then
+    value := TValue.From<TGXDateTime>(TGXDateTime(value.AsObject));
+  if (value.IsType<TTime>()) Then
   begin
     tm := TDateTime(value.AsType<TTime>());
     skip.SetOnly(TDateTimeSkips.dkNone);
@@ -1713,6 +1715,8 @@ var
   extra: TDateTimeExtraInfo;
 begin
  extra := TDateTimeExtraInfo.None;
+ if value.IsObject and (value.AsObject is TGXDate) then
+   value := TValue.From<TGXDateTime>(TGXDateTime(value.AsObject));
  if (value.IsType<TDate>()) Then
   begin
     dt := TDateTime(value.AsType<TDate>());
@@ -1759,7 +1763,9 @@ begin
   else
     buff.setUInt8(D);
 
-  if skip.Contains(TDateTimeSkips.dkDayOfWeek) Then
+  if (value.IsType<TGXDateTime>()) and (value.AsType<TGXDateTime>().DateSelector in [$DA, $DB, $DD]) then
+    buff.SetUInt8(value.AsType<TGXDateTime>().DateSelector)
+  else if skip.Contains(TDateTimeSkips.dkDayOfWeek) Then
     // Week day is not specified.
     buff.SetUInt8($FF)
   else
@@ -1835,7 +1841,9 @@ begin
     buff.setUInt8(D);
 
   // Add week day.
-  if skip.Contains(TDateTimeSkips.dkDayOfWeek) Then
+  if (value.IsType<TGXDateTime>()) and (value.AsType<TGXDateTime>().DateSelector in [$DA, $DB, $DD]) then
+    buff.SetUInt8(value.AsType<TGXDateTime>().DateSelector)
+  else if skip.Contains(TDateTimeSkips.dkDayOfWeek) Then
   // Week day is not specified.
     buff.SetUInt8($FF)
   else

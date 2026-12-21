@@ -92,6 +92,9 @@ begin
       // Get shared secret
       if settings.Authentication = TAuthentication.atHighGMAC Then
         challenge.SetArray(data)
+      // The server association has already assembled the directional input.
+      else if settings.IsServer and (settings.Authentication = TAuthentication.atHighSHA256) then
+        challenge.SetArray(secret)
       else if settings.Authentication = TAuthentication.atHighSHA256 Then
       begin
         challenge.SetArray(secret);

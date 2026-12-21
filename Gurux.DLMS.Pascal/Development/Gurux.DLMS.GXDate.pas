@@ -54,6 +54,7 @@ begin
   DecodeDate(value.Time, Y, M, D);
   inherited Create(Y, M, D, $FF, $FF, $FF, $FF, $FF);
   Skip.Add(value.Skip);
+  if value.DateSelector in [$DA, $DB, $DD] then DateSelector := value.DateSelector;
   Extra := value.Extra;
 end;
 

@@ -35,6 +35,7 @@ Rtti,
 Generics.Collections,
 Gurux.DLMS.ObjectType,
 Gurux.DLMS.DataType,
+Gurux.DLMS.ErrorCode,
 Gurux.DLMS.GXDLMSObject,
 Gurux.DLMS.Objects.Enums.MBusEncryptionKeyStatus,
 GXByteBuffer,
@@ -304,8 +305,8 @@ begin
       begin
         buff.SetUInt8(Integer(TDataType.dtStructure));
         buff.SetUInt8(2);
-        TGXCommon.SetData(buff, TDataType.dtUInt8, it.Key);
-        TGXCommon.SetData(buff, TDataType.dtOctetString, TValue.From<TBytes>(TEncoding.ASCII.GetBytes(it.Value)));
+        TGXCommon.SetData(buff, TDataType.dtOctetString, TValue.From<TBytes>(TGXByteBuffer.HexToBytes(it.Key)));
+        TGXCommon.SetData(buff, TDataType.dtOctetString, TValue.From<TBytes>(TGXByteBuffer.HexToBytes(it.Value)));
       end;
       Result := TValue.From<TBytes>(buff.ToArray());
     finally
@@ -349,11 +350,29 @@ begin
   else if e.Index = 3 Then
   begin
     FCaptureDefinition.Clear();
+    if not (e.Value.IsType<TGXValueArray>()) then
+    begin
+      e.Error := TErrorCode.ecUnmatchedType;
+      Exit;
+    end;
     for it in e.Value.AsType<TGXValueArray>() do
     begin
+      if not (it.IsType<TGXValueArray>()) then
+      begin
+        FCaptureDefinition.Clear();
+        e.Error := TErrorCode.ecUnmatchedType;
+        Exit;
+      end;
       tmp := it.AsType<TGXValueArray>();
-      FCaptureDefinition.Add(TPair<string, string>.Create(TGXCommon.ChangeType(tmp[0].AsType<TBytes>(), TDataType.dtOctetString).ToString(),
-          TGXCommon.ChangeType(tmp[1].AsType<TBytes>(), TDataType.dtOctetString).ToString()));
+      if (Length(tmp) <> 2) or not (tmp[0].IsType<TBytes>()) or not (tmp[1].IsType<TBytes>()) then
+      begin
+        FCaptureDefinition.Clear();
+        e.Error := TErrorCode.ecUnmatchedType;
+        Exit;
+      end;
+      FCaptureDefinition.Add(TPair<string, string>.Create(
+        TGXByteBuffer.ToHexString(tmp[0].AsType<TBytes>()),
+        TGXByteBuffer.ToHexString(tmp[1].AsType<TBytes>())));
     end;
   end
   else if e.Index = 4 Then
