@@ -33,7 +33,7 @@
 unit Gurux.DLMS.GXCiphering;
 
 interface
-uses SysUtils, Gurux.DLMS.Security, GXByteBuffer, Gurux.DLMS.AesGcmParameter,
+uses SysUtils, Gurux.DLMS.Ecc, Gurux.DLMS.Security, GXByteBuffer, Gurux.DLMS.AesGcmParameter,
 Gurux.DLMS.GXDLMSChippering,
 Gurux.DLMS.SecurityPolicy,
 Gurux.DLMS.SecuritySuite;
@@ -66,6 +66,13 @@ TGXCiphering = class
     // Enable V.44 only on negotiated associations. Requires USE_COMPRESSION.
     UseCompression: Boolean;
     MaxDecompressedSize: UInt32;
+    SigningKeyPair: TGXEccKeyPair;
+    procedure VerifyAccess(const Peer: TBytes; Packet: TGXByteBuffer);
+    function CanSignAccess(const Peer: TBytes): Boolean;
+    function AllowAccessProtection(Flags: Integer; Command: Byte; const Peer: TBytes;
+      var SignResponse: Boolean): Boolean;
+    function EncryptSignedContent(const Payload: TBytes): TBytes;
+    function SignAccess(const Peer, Content: TBytes): TBytes;
     constructor Create(systemTitle: TBytes); overload;
     constructor Create(frameCounter: UInt32; systemTitle: TBytes; blockCipherKey: TBytes;
       authenticationKey: TBytes); overload;
@@ -104,9 +111,137 @@ TGXCiphering = class
 end;
 
 implementation
+uses GXCommon, Gurux.DLMS.Command
 {$IFDEF USE_COMPRESSION}
-uses Gurux.Compression.Encoder;
+  , Gurux.Compression.Encoder
 {$ENDIF}
+  ;
+
+function SigningHeader(const Originator, Recipient: TBytes): TBytes;
+begin
+  // Empty transaction ID, date-time and other-information.
+  SetLength(Result, 21);
+  Result[0] := 0;
+  Result[1] := 8;
+  Move(Originator[0], Result[2], 8);
+  Result[10] := 8;
+  Move(Recipient[0], Result[11], 8);
+  Result[19] := 0;
+  Result[20] := 0;
+end;
+
+procedure TGXCiphering.VerifyAccess(const Peer: TBytes; Packet: TGXByteBuffer);
+var Header, Received, Content, Signature: TBytes; Size, Width: Integer;
+begin
+  if FSecuritySuite = TSecuritySuite.Suite1 then Width := 32
+  else if FSecuritySuite = TSecuritySuite.Suite2 then Width := 48
+  else raise ESecurityError.Create('Unsupported signing suite');
+  if (Length(Peer) <> 8) or (Length(FSystemTitle) <> 8) or
+    (Length(SigningKeyPair.PublicKey) <> 1 + 2 * Width) then
+    raise ESecurityError.Create('Invalid signed ACCESS context');
+  Header := SigningHeader(Peer, FSystemTitle);
+  SetLength(Received, Length(Header));
+  Packet.Get(Received);
+  if not CompareMem(@Header[0], @Received[0], Length(Header)) then
+    raise ESecurityError.Create('Invalid signing header');
+  Size := TGXCommon.GetObjectCount(Packet);
+  if (Size < 1) or (Size > Packet.Size - Packet.Position) then
+    raise ESecurityError.Create('Invalid signed content');
+  SetLength(Content, Size);
+  Packet.Get(Content);
+  Size := TGXCommon.GetObjectCount(Packet);
+  if (Size <> Width * 2) or (Size <> Packet.Size - Packet.Position) then
+    raise ESecurityError.Create('Invalid signing length');
+  SetLength(Signature, Size);
+  Packet.Get(Signature);
+  if not TGXEcc.Verify(SigningKeyPair.PublicKey, Header + Content, Signature) then
+    raise ESecurityError.Create('Invalid signed ACCESS request');
+  if FSecurity = TSecurity.None then
+  begin
+    if not (TCommand(Content[0]) in [TCommand.AccessRequest, TCommand.GetRequest,
+        TCommand.SetRequest, TCommand.MethodRequest]) then
+      raise ESecurityError.Create('Invalid signed command');
+  end
+  else if Length(FDedicatedKey) <> 0 then
+  begin
+    if not (Content[0] in [$DC, $D0, $D1, $D3]) then
+      raise ESecurityError.Create('Expected dedicated ciphering');
+  end
+  else if not (Content[0] in [$DD, $C8, $C9, $CB]) then
+    raise ESecurityError.Create('Expected global ciphering');
+  Packet.Clear;
+  Packet.SetArray(Content);
+  Packet.Position := 1;
+end;
+
+function TGXCiphering.AllowAccessProtection(Flags: Integer; Command: Byte;
+  const Peer: TBytes; var SignResponse: Boolean): Boolean;
+var Request, Response: Integer;
+begin
+  Request := (Flags and $0C) shl 2;
+  Response := (Flags and $60) shr 1;
+  Result := ((Request = 0) or ((Command <> Ord(TCommand.None)) and
+    ((Ord(FSecurity) and Request) = Request))) and
+    ((Ord(FSecurity) and Response) = Response) and
+    (((Flags and $10) = 0) or (Command = Ord(TCommand.GeneralSigning)));
+  if Result and (SignResponse or ((Flags and $80) <> 0)) then
+  begin
+    Result := CanSignAccess(Peer);
+    if Result then SignResponse := True;
+  end;
+end;
+
+function TGXCiphering.CanSignAccess(const Peer: TBytes): Boolean;
+begin
+  Result := (Length(Peer) = 8) and (Length(FSystemTitle) = 8) and
+    (((FSecuritySuite = TSecuritySuite.Suite1) and (Length(SigningKeyPair.PrivateKey) = 32)) or
+     ((FSecuritySuite = TSecuritySuite.Suite2) and (Length(SigningKeyPair.PrivateKey) = 48))) and
+    (Length(SigningKeyPair.PrivatePublicKey) = 1 + 2 * Length(SigningKeyPair.PrivateKey));
+end;
+
+function TGXCiphering.EncryptSignedContent(const Payload: TBytes): TBytes;
+var Tag: Byte; OldKey: TBytes;
+begin
+  if Length(Payload) = 0 then raise ESecurityError.Create('Empty signed response');
+  case TCommand(Payload[0]) of
+    TCommand.AccessResponse: Tag := Ord(TCommand.GeneralCiphering);
+    TCommand.GetResponse: Tag := Ord(TCommand.GloGetResponse);
+    TCommand.SetResponse: Tag := Ord(TCommand.GloSetResponse);
+    TCommand.MethodResponse: Tag := Ord(TCommand.GloMethodResponse);
+    else raise ESecurityError.Create('Invalid signed response');
+  end;
+  OldKey := FBlockCipherKey;
+  try
+    if Length(FDedicatedKey) <> 0 then
+    begin
+      if Tag = $DD then Tag := $DC else Inc(Tag, 8);
+      FBlockCipherKey := FDedicatedKey;
+    end;
+    Result := Encrypt(Tag, FSystemTitle, Payload);
+  finally
+    FBlockCipherKey := OldKey;
+  end;
+end;
+
+function TGXCiphering.SignAccess(const Peer, Content: TBytes): TBytes;
+var Header, Signature: TBytes; Packet: TGXByteBuffer;
+begin
+  if not CanSignAccess(Peer) then raise ESecurityError.Create('Cannot sign ACCESS response');
+  Header := SigningHeader(FSystemTitle, Peer);
+  Signature := TGXEcc.Sign(SigningKeyPair.PrivatePublicKey, SigningKeyPair.PrivateKey, Header + Content);
+  Packet := TGXByteBuffer.Create;
+  try
+    Packet.SetUInt8(Ord(TCommand.GeneralSigning));
+    Packet.SetArray(Header);
+    TGXCommon.SetObjectCount(Length(Content), Packet);
+    Packet.SetArray(Content);
+    TGXCommon.SetObjectCount(Length(Signature), Packet);
+    Packet.SetArray(Signature);
+    Result := Packet.ToArray;
+  finally
+    Packet.Free;
+  end;
+end;
 
 constructor TGXCiphering.Create(systemTitle: TBytes);
 begin

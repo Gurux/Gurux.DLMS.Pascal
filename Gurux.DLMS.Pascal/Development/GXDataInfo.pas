@@ -46,6 +46,7 @@ private
   FStandard: TStandard;
 
 public
+  Depth: Integer;
   /// National compact-array decoding profile; Clear preserves this configuration.
   property Standard: TStandard read FStandard write FStandard;
   // Last array index.

@@ -147,7 +147,8 @@ public
       data: TGXByteBuffer;
       replyData: TGXByteBuffer;
       xml: TGXDLMSTranslatorStructure;
-      cipheredCommand: TCommand);
+      cipheredCommand: TCommand; response: TCommand = TCommand.AccessResponse;
+      shortInvoke: Byte = 0; singleSet: Boolean = False);
 
   // Handle Event Notification.
   class procedure HandleEventNotification(
@@ -172,7 +173,7 @@ Gurux.DLMS.Enums.MethodAccessMode3,
 Gurux.DLMS.GXDLMSLongTransaction,
 Gurux.DLMS.AssociationStatus,
 Gurux.DLMS.Objects.GXDLMSSecuritySetup,
-Gurux.DLMS.AccessMode;
+Gurux.DLMS.Conformance, Gurux.DLMS.AccessMode;
 
 class procedure TGXDLMSLNCommandHandler.AppendAttributeDescriptor(
     xml: TGXDLMSTranslatorStructure;
@@ -237,13 +238,14 @@ var
   obj: TGXDLMSObject;
   parameters : TValue;
   e: TValueEventArgs;
-  mode: Integer;
+  signResponse: Boolean;
   status: TErrorCode;
   p: TGXDLMSLNParameters;
   value: TValue;
   bb : TGXByteBuffer;
   args : TArray<TValueEventArgs>;
 begin
+   signResponse := cipheredCommand = TCommand.GeneralSigning;
    // Get type.
   status := TErrorCode.ecOk;
   settings.count := 0;
@@ -310,7 +312,6 @@ begin
   args := TArray<TValueEventArgs>.Create(e);
   try
     e.InvokeId := invokeID;
-    mode := 0;
     if obj = Nil Then
     begin
       // "Access Error : Device reports a undefined object."
@@ -318,17 +319,16 @@ begin
     end
     else
     begin
-        if (Integer(server.GetAttributeAccess(e)) and Integer(TAccessMode.Read)) = 0 Then
+        if ((Integer(server.GetAttributeAccess(e)) and Integer(TAccessMode.Read)) = 0) or
+           (((Ord(obj.GetAccess3(attributeIndex)) and $FC) <> 0) and
+             ((settings.Cipher = nil) or not settings.Cipher.AllowAccessProtection(
+              Ord(obj.GetAccess3(attributeIndex)), Ord(cipheredCommand), settings.SourceSystemTitle, signResponse))) Then
         begin
             //Read Write denied.
             status := TErrorCode.ecReadWriteDenied;
         end
         else
         begin
-            if settings.GetAssignedAssociation() <> Nil Then
-            begin
-              //TODO: mode := Integer(settings.GetAssignedAssociation.GetAccess3(obj, attributeIndex));
-            end;
             // Handle default Association LN read as a special case.
             if ((obj is TGXDLMSAssociationLogicalName)
                     or (obj is TGXDLMSAssociationShortName)) and (attributeIndex = 1) Then
@@ -362,11 +362,15 @@ begin
     end;
     p := TGXDLMSLNParameters.Create(settings, e.InvokeId, TCommand.GetResponse, 1, Nil, bb, BYTE(status), cipheredCommand);
     try
-      p.AccessMode := mode;
+      if signResponse then p.AccessMode := $80;
       TGXDLMS.GetLNPdu(p, replyData);
       // The association list is already encoded. Keep only the unread bytes.
       if (p.Command = TCommand.GetResponse) and (bb.Available <> 0) Then
+      begin
         server.SetTransaction(TGXDLMSLongTransaction.Create(Nil, TCommand.GetRequest, bb));
+        server.GetTransaction.SignResponse := signResponse;
+        server.GetTransaction.SignedRequest := cipheredCommand = TCommand.GeneralSigning;
+      end;
     finally
       p.Free;
     end;
@@ -417,7 +421,10 @@ begin
     Exit;
   end;
   settings.IncreaseBlockIndex();
+  if transaction.SignedRequest and (cipheredCommand <> TCommand.GeneralSigning) then
+    raise EArgumentException.Create('Signed GET continuation required');
   p := TGXDLMSLNParameters.Create(settings, invokeID, TCommand.GetResponse, 2, Nil, transaction.Data, 0, cipheredCommand);
+  if transaction.SignResponse then p.AccessMode := $80;
   try
     p.MultipleBlocks := True;
     TGXDLMS.GetLNPdu(p, replyData);
@@ -530,8 +537,11 @@ begin
     // Get request for next data block
     GetRequestNextDataBlock(settings, server, invokeID, data, replyData, xml, false, cipheredCommand)
   else if ct = TGetCommandType.ctWithList Then
-    // Get request with a list.
-    GetRequestWithList(settings, invokeID, data, replyData, xml, cipheredCommand);
+  begin
+    if xml = nil then
+      HandleAccessRequest(settings, server, data, replyData, nil, cipheredCommand, TCommand.GetResponse, invokeID)
+    else GetRequestWithList(settings, invokeID, data, replyData, xml, cipheredCommand);
+  end;
   if xml <> Nil Then
   begin
     xml.AppendEndTag(TCommand.GetRequest, LONGWORD(ct));
@@ -753,6 +763,12 @@ begin
     // Get invoke ID and priority.
     invoke := data.GetUInt8();
     settings.UpdateInvokeId(invoke);
+    if (xml = nil) and (tp in [TSetRequestType.stNormal, TSetRequestType.stWithList]) then
+    begin
+      HandleAccessRequest(settings, server, data, replyData, nil, cipheredCommand, TCommand.SetResponse,
+        invoke, tp = TSetRequestType.stNormal);
+      Exit;
+    end;
     if xml <> Nil Then begin
         xml.AppendStartTag(Integer(TCommand.SetRequest));
         xml.AppendStartTag(TCommand.SetRequest, Integer(tp));
@@ -793,6 +809,7 @@ class procedure TGXDLMSLNCommandHandler.MethodRequest(
     xml: TGXDLMSTranslatorStructure;
     cipheredCommand: TCommand);
 var
+  signResponse: Boolean;
   error : TErrorCode;
   bb: TGXByteBuffer;
   ci: TObjectType;
@@ -821,6 +838,7 @@ begin
     // Attribute Id
     id := data.GetUInt8();
     parameters := Nil;
+    signResponse := cipheredCommand = TCommand.GeneralSigning;
     p := TGXDLMSLNParameters.Create(settings, invokeId, TCommand.MethodResponse,
         Integer(TActionResponseType.Normal),
         Nil, bb, 0, cipheredCommand);
@@ -912,15 +930,14 @@ begin
     end
     else
     begin
-        if settings.GetAssignedAssociation() <> Nil Then
-        begin
-          //TODO: p.AccessMode := Integer(settings.GetAssignedAssociation().GetMethodAccess3(obj, id));
-        end;
         e := TValueEventArgs.Create(obj, id, 0, parameters);
         e.FSettings := settings;
         args := TArray<TValueEventArgs>.Create(e);
         e.InvokeId := invokeId;
-        if ((Integer(server.GetMethodAccess(e)) and Integer(TMethodAccessMode3.Access)) = 0) Then
+        if ((Integer(server.GetMethodAccess(e)) and Integer(TMethodAccessMode3.Access)) = 0) or
+           (((Ord(obj.GetMethodAccess3(id)) and $FC) <> 0) and ((settings.Cipher = nil) or
+            not settings.Cipher.AllowAccessProtection(Ord(obj.GetMethodAccess3(id)),
+              Ord(cipheredCommand), settings.SourceSystemTitle, signResponse))) Then
         begin
             error := TErrorCode.ecReadWriteDenied;
         end
@@ -978,6 +995,7 @@ begin
     begin
         p.status := BYTE(error);
     end;
+    if signResponse then p.AccessMode := $80;
     TGXDLMS.GetLNPdu(p, replyData);
     //If all reply data doesn't fit to one PDU.
     if (server.GetTransaction() = Nil) and (p.data.Available <> 0) Then
@@ -1059,7 +1077,10 @@ begin
       xml.AppendEndTag(LONGWORD(TCommand.MethodRequest));
       Exit;
   end;
-  MethodRequest(settings, TActionRequestType(tp), invokeID, server, data, connectionInfo, replyData, xml, cipheredCommand);
+  if tp = 3 then
+    HandleAccessRequest(settings, server, data, replyData, nil, cipheredCommand, TCommand.MethodResponse, invokeID)
+  else
+    MethodRequest(settings, TActionRequestType(tp), invokeID, server, data, connectionInfo, replyData, xml, cipheredCommand);
 end;
 
 class procedure TGXDLMSLNCommandHandler.HandleAccessRequest(
@@ -1068,8 +1089,22 @@ class procedure TGXDLMSLNCommandHandler.HandleAccessRequest(
     data: TGXByteBuffer;
     replyData: TGXByteBuffer;
     xml: TGXDLMSTranslatorStructure;
-    cipheredCommand: TCommand);
+    cipheredCommand: TCommand; response: TCommand; shortInvoke: Byte; singleSet: Boolean);
+type
+  TOperation = record
+    Kind: TAccessServiceCommandType;
+    Target: TGXDLMSObject;
+    Index: Byte;
+    Input: TValue;
+  end;
 var
+  operations: TArray<TOperation>;
+  body, results, output: TGXByteBuffer;
+  p: TGXDLMSLNParameters;
+  invokeId: Cardinal;
+  descriptors, responseType: Integer;
+  stopped, signResponse: Boolean;
+  status: TErrorCode;
   attributeIndex: BYTE;
   pos, len, cnt: Integer;
   tmp: TBytes;
@@ -1079,21 +1114,124 @@ var
   ci : TObjectType;
   value: TValue;
   di: TGXDataInfo;
+
+  function ExecuteItem(const op: TOperation): TErrorCode;
+  var
+    e: TValueEventArgs;
+    args: TArray<TValueEventArgs>;
+    answer: TValue;
+    raw: TBytes;
+    protection: Integer;
+  begin
+    if op.Target = nil then Exit(TErrorCode.ecUnavailableObject);
+    if (op.Index = 0) or
+       ((op.Kind = TAccessServiceCommandType.asAction) and (op.Index > op.Target.GetMethodCount)) or
+       ((op.Kind <> TAccessServiceCommandType.asAction) and (op.Index > op.Target.GetAttributeCount)) then
+      Exit(TErrorCode.ecReadWriteDenied);
+    if op.Kind = TAccessServiceCommandType.asAction then
+      protection := Ord(op.Target.GetMethodAccess3(op.Index))
+    else
+      protection := Ord(op.Target.GetAccess3(op.Index));
+    if (signResponse or ((protection and $FC) <> 0)) and
+      ((settings.Cipher = nil) or not settings.Cipher.AllowAccessProtection(
+        protection, Ord(cipheredCommand), settings.SourceSystemTitle, signResponse)) then
+      Exit(TErrorCode.ecReadWriteDenied);
+    e := TValueEventArgs.Create(op.Target, op.Index, 0, op.Input);
+    try
+      e.FSettings := settings;
+      args := TArray<TValueEventArgs>.Create(e);
+      case op.Kind of
+        TAccessServiceCommandType.asGet:
+          begin
+            if (Integer(server.GetAttributeAccess(e)) and Integer(TAccessMode.Read)) = 0 then
+              Exit(TErrorCode.ecReadWriteDenied);
+            server.PreRead(args);
+            if e.Error = TErrorCode.ecOk then
+            begin
+              if e.Handled then answer := e.Value
+              else answer := op.Target.GetValue(e);
+              if settings.Index <> settings.Count then
+              begin
+                settings.Index := 0;
+                settings.Count := 0;
+                e.Error := TErrorCode.ecReadWriteDenied;
+              end
+              else if e.Error = TErrorCode.ecOk then
+              begin
+                if e.ByteArray then output.SetArray(answer.AsType<TBytes>())
+                else TGXDLMS.AppendData(op.Target, op.Index, output, answer);
+              end;
+            end;
+            server.PostRead(args);
+          end;
+        TAccessServiceCommandType.asSet:
+          begin
+            if (op.Index = 1) or ((Integer(server.GetAttributeAccess(e)) and Integer(TAccessMode.Write)) = 0) then
+              Exit(TErrorCode.ecReadWriteDenied);
+            e.Value := op.Input;
+            server.PreWrite(args);
+            if not e.Handled and (e.Error = TErrorCode.ecOk) then op.Target.SetValue(e);
+            server.PostWrite(args);
+          end;
+        TAccessServiceCommandType.asAction:
+          begin
+            if (Integer(server.GetMethodAccess(e)) and Integer(TMethodAccessMode3.Access)) = 0 then
+              Exit(TErrorCode.ecReadWriteDenied);
+            server.PreAction(args);
+            if e.Error = TErrorCode.ecOk then
+            begin
+              if e.Handled then
+              begin
+                if not e.Value.IsEmpty then raw := e.Value.AsType<TBytes>();
+              end
+              else raw := op.Target.Invoke(e);
+              if raw <> nil then
+              begin
+                if e.ByteArray then output.SetArray(raw)
+                else TGXCommon.SetData(output, TGXDLMSConverter.GetDLMSDataType(TValue.From<TBytes>(raw)), TValue.From<TBytes>(raw));
+              end;
+            end;
+            server.PostAction(args);
+          end;
+      end;
+      Result := e.Error;
+    finally
+      e.Free;
+    end;
+  end;
+
 begin
+  if response <> TCommand.AccessResponse then
+  begin
+    if (Ord(settings.Connected) and Ord(TConnectionState.csDlms)) = 0 then
+      raise EArgumentException.Create('No association');
+    if ((response = TCommand.GetResponse) and ((Ord(settings.NegotiatedConformance) and Ord(TConformance.cfGet)) = 0)) or
+       ((response = TCommand.SetResponse) and ((Ord(settings.NegotiatedConformance) and Ord(TConformance.cfSet)) = 0)) or
+       ((response = TCommand.MethodResponse) and ((Ord(settings.NegotiatedConformance) and Ord(TConformance.cfAction)) = 0)) then
+      raise EArgumentException.Create('Service was not negotiated');
+    invokeId := shortInvoke;
+  end
+  else begin
+  if (xml = nil) and (((Integer(settings.Connected) and Integer(TConnectionState.csDlms)) = 0) or
+    ((Integer(settings.NegotiatedConformance) and Integer(TConformance.cfAccess)) = 0)) then
+    raise EArgumentException.Create('ACCESS was not negotiated.');
   //Get long invoke id and priority.
-  settings.LongInvokeID := data.GetUInt32();
+  invokeId := data.GetUInt32();
+  settings.LongInvokeID := invokeId and $FFFFFF;
   len := TGXCommon.GetObjectCount(data);
+  if (xml = nil) and not (len in [0, 4, 5, 12]) then
+    raise EArgumentException.Create('Invalid ACCESS timestamp.');
   // If date time is given.
   if len <> 0 Then
   begin
     SetLength(tmp, len);
     data.Get(tmp);
   end;
-  // Get object count.
-  cnt := TGXCommon.GetObjectCount(data);
+  end;
+  if singleSet then cnt := 1 else cnt := TGXCommon.GetObjectCount(data);
   if xml <> Nil Then
   begin
-    tmp2 := xml.IntegerToHex(settings.LongInvokeID, 2, false);
+    tmp2 := xml.IntegerToHex(invokeId, 8, false);
     xml.AppendStartTag(LONGWORD(TCommand.AccessRequest));
     xml.AppendLine(LONGWORD(TTranslatorTags.LongInvokeId), '', tmp2);
     tmp2 := TGXByteBuffer.ToHexString(tmp, false, 0, Length(tmp));
@@ -1102,10 +1240,21 @@ begin
     tmp2 := xml.IntegerToHex(cnt, 2);
     xml.AppendStartTag(LONGWORD(TTranslatorTags.ListOfAccessRequestSpecification), 'Qty', tmp2, false);
   end;
+  if xml = nil then
+  begin
+    if (cnt < 1) or (cnt > 16) then raise EArgumentException.Create('Invalid ACCESS operation count.');
+    SetLength(operations, cnt);
+  end;
+  descriptors := data.Position;
   SetLength(ln, 6);
   for pos := 0 to cnt - 1 do
   begin
-    tp := TAccessServiceCommandType(data.GetUInt8());
+    case response of
+      TCommand.GetResponse: tp := TAccessServiceCommandType.asGet;
+      TCommand.SetResponse: tp := TAccessServiceCommandType.asSet;
+      TCommand.MethodResponse: tp := TAccessServiceCommandType.asAction;
+    else tp := TAccessServiceCommandType(data.GetUInt8());
+    end;
     if not((tp = TAccessServiceCommandType.asGet) or
         (tp = TAccessServiceCommandType.asSet) or
         (tp = TAccessServiceCommandType.asAction)) Then
@@ -1117,6 +1266,14 @@ begin
     data.Get(ln);
     // Attribute Id
     attributeIndex := data.GetUInt8();
+    if (response in [TCommand.GetResponse, TCommand.SetResponse]) and (data.GetUInt8 <> 0) then
+      raise EArgumentException.Create('Unsupported selective list access');
+    if xml = nil then
+    begin
+      operations[pos].Kind := tp;
+      operations[pos].Index := attributeIndex;
+      operations[pos].Target := settings.Objects.FindByLN(ci, TGXCommon.ToLogicalName(ln));
+    end;
     if xml <> Nil Then
     begin
         xml.AppendStartTag(LONGWORD(TTranslatorTags.AccessRequestSpecification));
@@ -1133,9 +1290,10 @@ begin
     xml.AppendEndTag(LONGWORD(TTranslatorTags.ListOfAccessRequestSpecification));
     xml.AppendStartTag(LONGWORD(TTranslatorTags.AccessRequestListOfData), 'Qty', tmp2, False);
   end;
-  // Get data count.
-  cnt := TGXCommon.GetObjectCount(data);
-  for pos := 1 to cnt do
+  if not singleSet and (response <> TCommand.GetResponse) then cnt := TGXCommon.GetObjectCount(data);
+  if (xml = nil) and (cnt <> Length(operations)) then
+    raise EArgumentException.Create('ACCESS list sizes differ.');
+  if response <> TCommand.GetResponse then for pos := 1 to cnt do
   begin
       if (xml <> Nil) and (xml.OutputType = TTranslatorOutputType.StandardXml) Then
       begin
@@ -1145,6 +1303,11 @@ begin
       try
         di.Xml := xml;
         value := TGXCommon.GetData(data, di);
+        if xml = nil then
+        begin
+          if not di.Complete then raise EArgumentException.Create('Incomplete ACCESS data.');
+          operations[pos - 1].Input := value;
+        end;
       finally
         FreeAndNil(di);
       end;
@@ -1158,6 +1321,85 @@ begin
       xml.AppendEndTag(LONGWORD(TTranslatorTags.AccessRequestListOfData));
       xml.AppendEndTag(LONGWORD(TTranslatorTags.AccessRequestBody));
       xml.AppendEndTag(LONGWORD(TCommand.AccessRequest));
+      Exit;
+  end;
+  if data.Available <> 0 then raise EArgumentException.Create('Unexpected ACCESS data.');
+  body := TGXByteBuffer.Create;
+  results := TGXByteBuffer.Create;
+  output := TGXByteBuffer.Create;
+  try
+    stopped := False;
+    signResponse := cipheredCommand = TCommand.GeneralSigning;
+    if response = TCommand.AccessResponse then if (invokeId and $10000000) <> 0 then
+    begin
+      body.SetUInt8(1);
+      TGXCommon.SetObjectCount(cnt, body);
+      body.SetArray(data.SubArray(descriptors, cnt * 10));
+    end
+    else body.SetUInt8(0);
+    if not singleSet then TGXCommon.SetObjectCount(cnt, body);
+    TGXCommon.SetObjectCount(cnt, results);
+    for pos := 0 to cnt - 1 do
+    begin
+      output.Clear;
+      try
+        if stopped then status := TErrorCode.ecReadWriteDenied
+        else if (operations[pos].Kind = TAccessServiceCommandType.asGet) and
+                (operations[pos].Index = 0) and (operations[pos].Target <> nil) and
+                (Ord(operations[pos].Target.ObjectType) = 1) then
+        begin
+          output.SetArray(TBytes.Create(2, 2));
+          operations[pos].Index := 1;
+          status := ExecuteItem(operations[pos]);
+          if status = TErrorCode.ecOk then
+          begin
+            operations[pos].Index := 2;
+            status := ExecuteItem(operations[pos]);
+          end;
+        end
+        else status := ExecuteItem(operations[pos]);
+      except
+        on E: Exception do status := TErrorCode.ecHardwareFault;
+      end;
+      if response = TCommand.GetResponse then
+      begin
+        if status = TErrorCode.ecOk then begin body.SetUInt8(0); body.SetArray(output); end
+        else begin body.SetUInt8(1); body.SetUInt8(Ord(status)); end;
+        Continue;
+      end;
+      if response <> TCommand.AccessResponse then
+      begin
+        body.SetUInt8(Ord(status));
+        if response = TCommand.MethodResponse then
+          if (status <> TErrorCode.ecOk) or (output.Size = 0) then body.SetUInt8(0)
+          else begin body.SetUInt8(1); body.SetUInt8(0); body.SetArray(output); end;
+        Continue;
+      end;
+      if (status <> TErrorCode.ecOk) or (output.Size = 0) then body.SetUInt8(0)
+      else body.SetArray(output);
+      if (status <> TErrorCode.ecOk) and ((invokeId and $20000000) <> 0) then stopped := True;
+      results.SetUInt8(Byte(operations[pos].Kind));
+      results.SetUInt8(Byte(status));
+    end;
+    case response of
+      TCommand.GetResponse, TCommand.MethodResponse: responseType := 3;
+      TCommand.SetResponse: if singleSet then responseType := 1 else responseType := 5;
+    else
+      if (invokeId and $40000000) = 0 then Exit;
+      body.SetArray(results);
+      responseType := $FF;
+    end;
+    p := TGXDLMSLNParameters.Create(settings, invokeId, response, responseType, nil, body, $FF, cipheredCommand);
+    try
+      if signResponse then p.AccessMode := $80;
+      TGXDLMS.GetLNPdu(p, replyData);
+    finally
+      p.Free;
+    end;
+  finally
+    output.Free;
+    results.Free;
+    body.Free;
   end;
 end;
 

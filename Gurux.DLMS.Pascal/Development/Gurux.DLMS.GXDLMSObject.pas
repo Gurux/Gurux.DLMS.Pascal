@@ -312,6 +312,7 @@ private
   FServerRX,FServerTX: Byte;
 
   public
+  PduDepth: Integer;
   function GetAssignedAssociation(): TGXDLMSObject;
   procedure SetAssignedAssociation(AValue: TGXDLMSObject);
 

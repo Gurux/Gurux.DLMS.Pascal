@@ -517,7 +517,10 @@ begin
   case(info.&Type) of
   TDataType.dtARRAY,
   TDataType.dtSTRUCTURE:
+    begin
+      if info.Depth >= 64 then raise EArgumentException.Create('Data nesting is too deep.');
       Result := GetArray(data, info, startIndex);
+    end;
   TDataType.dtBOOLEAN:
       Result := GetBoolean(data, info);
   TDataType.dtBITSTRING:
@@ -598,6 +601,7 @@ begin
       info2 := TGXDataInfo.Create();
       try
         info2.Xml := info.Xml;
+        info2.Depth := info.Depth + 1;
         info2.Standard := info.Standard;
         tmp := GetData(buff, info2);
         if info2.Complete = False then
@@ -634,7 +638,7 @@ var description, row: TGXByteBuffer; values: TList<TValue>;
   procedure ReadDescription(depth: Integer);
   var kind, count, i: Integer; omitRoot: Boolean;
   begin
-    if depth > 64 then raise EArgumentException.Create('Compact array nesting is too deep.');
+    if info.Depth + depth >= 64 then raise EArgumentException.Create('Compact array nesting is too deep.');
     kind := buff.GetUInt8;
     count := 0;
     if kind = 1 then count := buff.GetUInt16
@@ -765,7 +769,7 @@ begin
       ReadValue(0);
       if buff.Position = before then raise EArgumentException.Create('Empty compact array row.');
       di := TGXDataInfo.Create;
-      try di.Standard := info.Standard; value := GetData(row, di); finally di.Free; end;
+      try di.Depth := info.Depth + 1; di.Standard := info.Standard; value := GetData(row, di); finally di.Free; end;
       values.Add(value);
       if (info.Xml <> nil) and (info.Xml.OutputType = TTranslatorOutputType.SimpleXml) then
         info.Xml.Append(ValueText(value) + sLineBreak);
@@ -1520,6 +1524,8 @@ var
   str : TArray<Char>;
   it : Char;
 begin
+    if value.IsObject and (value.AsObject is TGXBitString) then
+      value := TValue.From<string>(TGXBitString(value.AsObject).Value);
     if (value.IsType<String>()) then
     begin
       val := 0;

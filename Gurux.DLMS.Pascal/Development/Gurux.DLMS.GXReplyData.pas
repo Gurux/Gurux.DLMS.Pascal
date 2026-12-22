@@ -204,6 +204,7 @@ end;
 
 procedure TGXReplyData.Clear;
 begin
+  FCipheredCommand := TCommand.None;
   FMoreData := TRequestTypes.rtNone;
   FCommand := TCommand.None;
   FCommandType := 0;

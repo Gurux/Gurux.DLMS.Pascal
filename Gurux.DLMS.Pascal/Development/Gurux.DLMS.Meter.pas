@@ -41,13 +41,14 @@ type
   end;
   TGXMeter = class(TGXDLMSServer)
   private
+    FAccessEvent: TValueEventArgs;
     FWriteDescriptor,FWriteData: TBytes;
     FWriteCommand: TCommand;
     FWriteInvoke: Byte;
     FWriteBlock,FLastSetBlock: UInt32;
     FExecutingSetBlock: Boolean;
     procedure HandleWriteBlock(Command: TCommand; Kind,Invoke: Byte; Data,Reply: TGXByteBuffer; CipheredCommand: TCommand);
-    procedure HandleSetList(Invoke: Byte; Data,Reply: TGXByteBuffer; CipheredCommand: TCommand);
+    procedure HandleWriteList(Invoke: Byte; Data,Reply: TGXByteBuffer; CipheredCommand: TCommand; Action: Boolean);
   private
     FConfiguredSuite: TSecuritySuite;
     FCompressionClients: TArray<Integer>;
@@ -69,7 +70,10 @@ type
     FReceiveFloor: UInt32;
     FGetData: TBytes;
     FGetPosition, FGetBlock: Integer;
-    function WrapService(const Payload: TBytes; CipheredCommand: TCommand): TBytes;
+    FGetSign, FGetSignedRequest, FWriteSign, FWriteSignedRequest: Boolean;
+    function ProtectItem(E: TValueEventArgs; Method: Boolean; CipheredCommand: TCommand;
+      var SignResponse: Boolean): Boolean;
+    function WrapService(const Payload: TBytes; CipheredCommand: TCommand; SignResponse: Boolean = False): TBytes;
     function ReadDescriptor(B: TGXByteBuffer; Selection: Boolean): TValueEventArgs;
     function ReadAttribute(E: TValueEventArgs): TBytes;
   protected
@@ -458,7 +462,7 @@ begin
   Target := AccessTarget(arg);
   if (Target = nil) or (arg.Index > Target.GetAttributeCount) then Exit(TAccessMode.NoAccess);
   Result := Target.GetAccess(arg.Index);
-  if (Ord(FSettings.NegotiatedConformance) and Ord(TConformance.cfSet)) = 0 then
+  if (arg <> FAccessEvent) and ((Ord(FSettings.NegotiatedConformance) and Ord(TConformance.cfSet)) = 0) then
     Result := TAccessMode(Ord(Result) and 1);
 end;
 
@@ -467,7 +471,7 @@ var Target: TGXDLMSObject;
 begin
   Target := AccessTarget(arg);
   if (Target = nil) or (arg.Index > Target.GetMethodCount) then Exit(TMethodAccessMode.NoAccess);
-  if ((Ord(FSettings.NegotiatedConformance) and Ord(TConformance.cfAction)) = 0) and
+  if (arg <> FAccessEvent) and ((Ord(FSettings.NegotiatedConformance) and Ord(TConformance.cfAction)) = 0) and
     not ((Target is TGXDLMSAssociationLogicalName) and (arg.Index = 1)) then
     Exit(TMethodAccessMode.NoAccess);
   Result := Target.GetMethodAccess(arg.Index);
@@ -754,13 +758,14 @@ begin
  finally FBlockInput:=nil; Info.Free; end;
 end;
 procedure TGXMeter.HandleAccess(Data,Reply: TGXByteBuffer; CipheredCommand: TCommand);
-var Invoke: UInt32; N,Count,I: Integer; Kinds: TBytes; Events: TArray<TValueEventArgs>;
+var Invoke: UInt32; N,Count,I,Descriptors, Protection: Integer; Stopped, SignResponse: Boolean; Kinds: TBytes; Events: TArray<TValueEventArgs>;
     E: TValueEventArgs; Info: TGXDataInfo; B,Values,Results: TGXByteBuffer; Encoded: TBytes;
 begin
  Invoke:=Data.GetUInt32; N:=TGXCommon.GetObjectCount(Data);
- if not(N in [0,12]) or (N>Data.Available) then raise EArgumentException.Create('Access timestamp');
+ if not(N in [0,4,5,12]) or (N>Data.Available) then raise EArgumentException.Create('Access timestamp');
  Data.Position:=Data.Position+N; Count:=TGXCommon.GetObjectCount(Data);
  if (Count<1) or (Count>256) then raise EArgumentException.Create('Access count');
+ Descriptors:=Data.Position;
  SetLength(Events,Count); SetLength(Kinds,Count); B:=TGXByteBuffer.Create; Values:=TGXByteBuffer.Create; Results:=TGXByteBuffer.Create;
  try
   for I:=0 to Count-1 do begin
@@ -774,17 +779,41 @@ begin
     if not Info.Complete then raise EArgumentException.Create('Access data'); finally Info.Free; end;
   end;
   if Data.Available<>0 then raise EArgumentException.Create('Trailing access data');
-  Values.SetUInt8(0); TGXCommon.SetObjectCount(Count,Values); TGXCommon.SetObjectCount(Count,Results);
+  Stopped:=False;
+  SignResponse:=CipheredCommand=TCommand.GeneralSigning;
+  if (Invoke and $10000000)<>0 then begin
+   Values.SetUInt8(1);
+   TGXCommon.SetObjectCount(Count,Values);
+   Values.SetArray(Data.SubArray(Descriptors,10*Count));
+  end else Values.SetUInt8(0);
+  TGXCommon.SetObjectCount(Count,Values); TGXCommon.SetObjectCount(Count,Results);
   for I:=0 to Count-1 do begin
-   E:=Events[I]; Encoded:=nil;
-   if E.Target=nil then E.Error:=TErrorCode.ecUndefinedObject
+   E:=Events[I]; FAccessEvent:=E; Encoded:=nil;
+   if Stopped then E.Error:=TErrorCode.ecReadWriteDenied
+   else if E.Target=nil then E.Error:=TErrorCode.ecUnavailableObject
    else if ((Ord(FSettings.Connected) and 2)=0) or ((Ord(FSettings.NegotiatedConformance) and $20000)=0) then E.Error:=TErrorCode.ecReadWriteDenied
    else try
-    case Kinds[I] of
-    1: Encoded:=ReadAttribute(E);
+    if Kinds[I]=3 then Protection:=Ord(E.Target.GetMethodAccess3(E.Index))
+    else if (Kinds[I]=1) and (E.Index=0) and (Ord(E.Target.ObjectType)=1) then
+      Protection:=Ord(E.Target.GetAccess3(1)) or Ord(E.Target.GetAccess3(2))
+    else Protection:=Ord(E.Target.GetAccess3(E.Index));
+    if not FSettings.Cipher.AllowAccessProtection(Protection,Ord(CipheredCommand),
+      FSettings.SourceSystemTitle,SignResponse) then
+      E.Error:=TErrorCode.ecReadWriteDenied
+    else case Kinds[I] of
+    1: if (E.Index=0) and (Ord(E.Target.ObjectType)=1) then begin
+        E.Index:=1;
+        Encoded:=TBytes.Create(2,2)+ReadAttribute(E);
+        if E.Error=TErrorCode.ecOk then begin
+         E.Index:=2;
+         E.Handled:=False;
+         E.ByteArray:=False;
+         Encoded:=Encoded+ReadAttribute(E);
+        end;
+       end else Encoded:=ReadAttribute(E);
     2: begin
      if (E.Index<2) or (E.Index>E.Target.GetAttributeCount) or ((Ord(GetAttributeAccess(E)) and 2)=0) then E.Error:=TErrorCode.ecReadWriteDenied
-     else begin PreWrite(TArray<TValueEventArgs>.Create(E)); if not E.Handled then E.Target.SetValue(E); PostWrite(TArray<TValueEventArgs>.Create(E)); end;
+     else begin PreWrite(TArray<TValueEventArgs>.Create(E)); if not E.Handled and (E.Error=TErrorCode.ecOk) then E.Target.SetValue(E); PostWrite(TArray<TValueEventArgs>.Create(E)); end;
     end;
     3: begin
      if (E.Index<1) or (E.Index>E.Target.GetMethodCount) or (Ord(GetMethodAccess(E))=0) then E.Error:=TErrorCode.ecReadWriteDenied
@@ -793,17 +822,21 @@ begin
     end;
    except on Ex: Exception do E.Error:=TErrorCode.ecReadWriteDenied; end;
    if (Length(Encoded)=0) or (E.Error<>TErrorCode.ecOk) then Values.SetUInt8(0) else Values.SetArray(Encoded);
+   if (E.Error<>TErrorCode.ecOk) and ((Invoke and $20000000)<>0) then Stopped:=True;
    Results.SetUInt8(Kinds[I]); Results.SetUInt8(Ord(E.Error));
   end;
+  if (Invoke and $40000000)=0 then Exit;
   B.SetUInt8($DA); B.SetUInt32(Invoke); B.SetUInt8(0); B.SetArray(Values); B.SetArray(Results);
-  Reply.SetArray(WrapService(B.ToArray,CipheredCommand));
- finally for E in Events do E.Free; Results.Free; Values.Free; B.Free; end;
+  Reply.SetArray(WrapService(B.ToArray,CipheredCommand,SignResponse));
+ finally FAccessEvent:=nil; for E in Events do E.Free; Results.Free; Values.Free; B.Free; end;
 end;
-function TGXMeter.WrapService(const Payload: TBytes; CipheredCommand: TCommand): TBytes;
+function TGXMeter.WrapService(const Payload: TBytes; CipheredCommand: TCommand; SignResponse: Boolean): TBytes;
 var Tag: Byte; Packet: TGXByteBuffer; Encoded,OldKey: TBytes; Dedicated: Boolean;
 begin
  Result:=Payload;
- if FSettings.Cipher.Security<>TSecurity.None then begin
+ if SignResponse and (FSettings.Cipher.Security<>TSecurity.None) then
+  Result:=FSettings.Cipher.EncryptSignedContent(Payload)
+ else if FSettings.Cipher.Security<>TSecurity.None then begin
   case Payload[0] of $C4:Tag:=$CC; $C5:Tag:=$CD; $C7:Tag:=$CF; else Tag:=$DB; end;
   Dedicated:=(Length(FSettings.Cipher.DedicatedKey)>0) and
    ((cipheredCommand in [TCommand.DedGetRequest,TCommand.DedSetRequest,TCommand.DedMethodRequest,TCommand.GeneralDedCiphering]) or
@@ -825,6 +858,7 @@ begin
   end else Result:=FSettings.Cipher.Encrypt(Tag,FSettings.Cipher.SystemTitle,Payload);
   finally FSettings.Cipher.BlockCipherKey:=OldKey; end;
  end;
+ if SignResponse then Result:=FSettings.Cipher.SignAccess(FSettings.SourceSystemTitle,Result);
  if ((Ord(FSettings.NegotiatedConformance) and 4)<>0) and (Length(Result)>FSettings.MaxPduSize) then begin
   FBlockOutput:=Result; if Length(FBlockInput)=0 then begin FBlockTx:=0; FBlockRx:=0; end;
   Packet:=TGXByteBuffer.Create; try NextGeneralBlock(Packet); Result:=Packet.ToArray; finally Packet.Free; end;
@@ -868,6 +902,18 @@ begin
  end;
 end;
 
+function TGXMeter.ProtectItem(E: TValueEventArgs; Method: Boolean; CipheredCommand: TCommand;
+  var SignResponse: Boolean): Boolean;
+var Flags: Integer; Target: TGXDLMSObject;
+begin
+  Target := AccessTarget(E);
+  if Target = nil then Exit(False);
+  if Method then Flags := Ord(Target.GetMethodAccess3(E.Index))
+  else Flags := Ord(Target.GetAccess3(E.Index));
+  Result := FSettings.Cipher.AllowAccessProtection(Flags, Ord(CipheredCommand),
+    FSettings.SourceSystemTitle, SignResponse);
+end;
+
 procedure TGXMeter.HandleWriteBlock(Command: TCommand; Kind,Invoke: Byte; Data,Reply: TGXByteBuffer; CipheredCommand: TCommand);
 var First,Last: Boolean; Number: UInt32; N,Start: Integer; E: TValueEventArgs;
     Part,Header: TBytes; B,Request: TGXByteBuffer;
@@ -878,16 +924,24 @@ begin
  try
   if First then begin
    FWriteData:=nil; FWriteDescriptor:=nil; FWriteBlock:=1; FWriteCommand:=Command; FWriteInvoke:=Invoke;
-   Start:=Data.Position; E:=ReadDescriptor(Data,Command=TCommand.SetRequest); E.Free;
+   Start:=Data.Position; E:=ReadDescriptor(Data,Command=TCommand.SetRequest);
+   FWriteSignedRequest:=CipheredCommand=TCommand.GeneralSigning;
+   FWriteSign:=FWriteSignedRequest;
+   try
+    if not ProtectItem(E,Command=TCommand.MethodRequest,CipheredCommand,FWriteSign) then
+      raise EArgumentException.Create('Required block protection missing');
+   finally E.Free; end;
    FWriteDescriptor:=Data.SubArray(Start,Data.Position-Start);
   end;
+  if FWriteSignedRequest and (CipheredCommand<>TCommand.GeneralSigning) then
+    raise EArgumentException.Create('Signed continuation required');
   if (FWriteCommand<>Command) or (FWriteInvoke<>Invoke) or (Length(FWriteDescriptor)=0) then raise EArgumentException.Create('No block transfer');
   Last:=Data.GetUInt8<>0; Number:=Data.GetUInt32; N:=TGXCommon.GetObjectCount(Data);
   if (Number<>FWriteBlock) or (N<>Data.Available) or (Length(FWriteData)+N>4*1024*1024) then raise EArgumentException.Create('Block sequence or bounds');
   Part:=Data.Remaining; FWriteData:=FWriteData+Part; Inc(FWriteBlock);
   if not Last then begin
    if Command=TCommand.SetRequest then B.SetArray(TBytes.Create($C5,2,Invoke)) else B.SetArray(TBytes.Create($C7,4,Invoke));
-   B.SetUInt32(Number); Reply.SetArray(WrapService(B.ToArray,CipheredCommand)); Exit;
+   B.SetUInt32(Number); Reply.SetArray(WrapService(B.ToArray,CipheredCommand,FWriteSign)); Exit;
   end;
   Request:=TGXByteBuffer.Create; Request.SetArray(TBytes.Create(1,Invoke)); Request.SetArray(FWriteDescriptor);
   if Command=TCommand.MethodRequest then Request.SetUInt8(1);
@@ -902,33 +956,51 @@ begin
  end; end;
  finally Request.Free; B.Free; end;
 end;
-procedure TGXMeter.HandleSetList(Invoke: Byte; Data,Reply: TGXByteBuffer; CipheredCommand: TCommand);
-var Events: TArray<TValueEventArgs>; E: TValueEventArgs; Info: TGXDataInfo; Count,I: Integer; B: TGXByteBuffer;
+procedure TGXMeter.HandleWriteList(Invoke: Byte; Data,Reply: TGXByteBuffer; CipheredCommand: TCommand; Action: Boolean);
+var SignResponse: Boolean; Output: TBytes; Events: TArray<TValueEventArgs>; E: TValueEventArgs; Info: TGXDataInfo; Count,I: Integer; B: TGXByteBuffer;
 begin
- Count:=TGXCommon.GetObjectCount(Data); if (Count<1) or (Count>256) then raise EArgumentException.Create('SET list count');
+ SignResponse:=CipheredCommand=TCommand.GeneralSigning;
+ Count:=TGXCommon.GetObjectCount(Data); if (Count<1) or (Count>256) then raise EArgumentException.Create('Write list count');
  SetLength(Events,Count); B:=TGXByteBuffer.Create;
  try
-  for I:=0 to Count-1 do Events[I]:=ReadDescriptor(Data,True);
-  if TGXCommon.GetObjectCount(Data)<>Count then raise EArgumentException.Create('SET list values');
+  for I:=0 to Count-1 do Events[I]:=ReadDescriptor(Data,not Action);
+  if TGXCommon.GetObjectCount(Data)<>Count then raise EArgumentException.Create('Write list values');
   for E in Events do begin
    Info:=TGXDataInfo.Create;
-   try E.Value:=TGXCommon.GetData(Data,Info); if not Info.Complete then raise EArgumentException.Create('SET list value'); finally Info.Free; end;
+   try
+    if Action then E.Parameters:=TGXCommon.GetData(Data,Info)
+    else E.Value:=TGXCommon.GetData(Data,Info); if not Info.Complete then raise EArgumentException.Create('Write list value'); finally Info.Free; end;
   end;
-  if Data.Available<>0 then raise EArgumentException.Create('Trailing SET list data');
-  B.SetArray(TBytes.Create($C5,5,Invoke)); TGXCommon.SetObjectCount(Count,B);
+  if Data.Available<>0 then raise EArgumentException.Create('Trailing Write list data');
+  if Action then B.SetArray(TBytes.Create($C7,3,Invoke)) else B.SetArray(TBytes.Create($C5,5,Invoke)); TGXCommon.SetObjectCount(Count,B);
   for E in Events do begin
+   Output:=nil;
    if E.Target=nil then E.Error:=TErrorCode.ecUndefinedObject
-   else if (E.Index<2) or (E.Index>E.Target.GetAttributeCount) or ((Ord(GetAttributeAccess(E)) and 2)=0) then E.Error:=TErrorCode.ecReadWriteDenied
+   else if Action then begin
+    if (E.Index<1) or (E.Index>E.Target.GetMethodCount) or (Ord(GetMethodAccess(E))=0) or
+       not ProtectItem(E,True,CipheredCommand,SignResponse) then E.Error:=TErrorCode.ecReadWriteDenied
+    else try
+     PreAction(TArray<TValueEventArgs>.Create(E));
+     if (E.Error=TErrorCode.ecOk) and not E.Handled then Output:=E.Target.Invoke(E);
+     PostAction(TArray<TValueEventArgs>.Create(E));
+    except on Ex: Exception do E.Error:=TErrorCode.ecReadWriteDenied; end;
+   end
+   else if (E.Index<2) or (E.Index>E.Target.GetAttributeCount) or ((Ord(GetAttributeAccess(E)) and 2)=0) or not ProtectItem(E,False,CipheredCommand,SignResponse) then E.Error:=TErrorCode.ecReadWriteDenied
    else try
-    PreWrite(TArray<TValueEventArgs>.Create(E)); if not E.Handled then E.Target.SetValue(E); PostWrite(TArray<TValueEventArgs>.Create(E));
+    PreWrite(TArray<TValueEventArgs>.Create(E)); if not E.Handled and (E.Error=TErrorCode.ecOk) then E.Target.SetValue(E); PostWrite(TArray<TValueEventArgs>.Create(E));
    except on Ex: Exception do E.Error:=TErrorCode.ecReadWriteDenied; end;
    B.SetUInt8(Ord(E.Error));
+   if Action then
+    if (E.Error=TErrorCode.ecOk) and (Length(Output)>0) then begin
+     B.SetUInt8(1); B.SetUInt8(0); B.SetArray(Output);
+    end else B.SetUInt8(0);
   end;
-  Reply.SetArray(WrapService(B.ToArray,CipheredCommand));
+  Reply.SetArray(WrapService(B.ToArray,CipheredCommand,SignResponse));
  finally for E in Events do E.Free; B.Free; end;
 end;
 function TGXMeter.HandleService(cmd: TCommand; data: TGXByteBuffer; reply: TGXByteBuffer; cipheredCommand: TCommand): Boolean;
 var B: TGXByteBuffer; E: TValueEventArgs; Info: TGXDataInfo; V: TValue;
+    SignResponse: Boolean;
     Kind,Invoke,ResponseKind: Byte; Count,I,N,Requested: Integer; Block: UInt32;
     Encoded,Payload: TBytes; Events: TArray<TValueEventArgs>;
 procedure PutResult;
@@ -938,7 +1010,7 @@ begin
 end;
 procedure PutBlock;
 begin
- N:=Min(Length(FGetData)-FGetPosition,Max(1,Integer(FSettings.MaxPduSize)-40));
+ N:=Min(Length(FGetData)-FGetPosition,Max(1,Integer(FSettings.MaxPduSize)-40-Ord(SignResponse)*(89+32*Ord(Ord(FSettings.Cipher.SecuritySuite)=2))));
  B.SetUInt8($C4); B.SetUInt8(2); B.SetUInt8(Invoke);
  B.SetUInt8(Ord(FGetPosition+N=Length(FGetData))); B.SetUInt32(FGetBlock); B.SetUInt8(0);
  TGXCommon.SetObjectCount(N,B); if N>0 then B.SetArray(FGetData,FGetPosition,N);
@@ -946,27 +1018,40 @@ begin
 end;
 begin
  if cmd=TCommand.GeneralBlockTransfer then begin HandleGeneralBlock(data,reply); Result:=True; Exit; end;
- if cmd=TCommand.AccessRequest then begin HandleAccess(data,reply,cipheredCommand); Result:=True; Exit; end;
+ if cmd=TCommand.AccessRequest then begin
+  try
+   HandleAccess(data,reply,cipheredCommand);
+  except
+   on E: EArgumentException do begin
+    reply.Clear;
+    reply.SetArray(WrapService(TBytes.Create($D8,1,2),cipheredCommand));
+   end;
+  end;
+  Exit(True);
+ end;
  if cmd=TCommand.Aarq then begin OpenAssociation(data,reply); Result:=True; Exit; end;
  if cmd in [TCommand.ReadRequest,TCommand.WriteRequest] then begin reply.SetArray(WrapService(TBytes.Create($D8,1,1),cipheredCommand)); Result:=True; Exit; end;
  Result:=cmd in [TCommand.GetRequest,TCommand.SetRequest,TCommand.MethodRequest];
  if not Result then Exit;
  B:=TGXByteBuffer.Create;
  Invoke:=$C1;
+ SignResponse:=cipheredCommand=TCommand.GeneralSigning;
  try
  try
  Kind:=data.GetUInt8; Invoke:=data.GetUInt8;
  if (Ord(FSettings.Connected) and Ord(TConnectionState.csDlms))=0 then begin
   // Only the association HLS method can complete an unauthenticated association.
   if not((cmd=TCommand.MethodRequest) and (Kind=1) and FSettings.IsAuthenticationRequired) then begin
-   B.SetUInt8($D8); B.SetUInt8(1); B.SetUInt8(2); reply.SetArray(WrapService(B.ToArray,cipheredCommand)); Exit;
+   B.SetUInt8($D8); B.SetUInt8(1); B.SetUInt8(2); reply.SetArray(WrapService(B.ToArray,cipheredCommand,SignResponse)); Exit;
   end;
  end;
 
  if ((cmd=TCommand.SetRequest) and (Kind in [2,3])) or ((cmd=TCommand.MethodRequest) and (Kind in [4,6])) then begin
   HandleWriteBlock(cmd,Kind,Invoke,data,reply,cipheredCommand); Exit;
  end;
- if (cmd=TCommand.SetRequest) and (Kind=4) then begin HandleSetList(Invoke,data,reply,cipheredCommand); Exit; end;
+ if ((cmd=TCommand.SetRequest) and (Kind=4)) or ((cmd=TCommand.MethodRequest) and (Kind=3)) then begin
+  HandleWriteList(Invoke,data,reply,cipheredCommand,cmd=TCommand.MethodRequest); Exit;
+ end;
  if ((cmd=TCommand.GetRequest) and not(Kind in [1,2,3])) or
     ((cmd=TCommand.SetRequest) and not(Kind in [1])) or
     ((cmd=TCommand.MethodRequest) and (Kind<>1)) then begin
@@ -975,6 +1060,9 @@ begin
  FSettings.UpdateInvokeId(Invoke);
  if cmd=TCommand.GetRequest then begin
   if Kind=2 then begin
+   if FGetSignedRequest and (cipheredCommand<>TCommand.GeneralSigning) then
+     raise EArgumentException.Create('Signed continuation required');
+   SignResponse:=SignResponse or FGetSign;
    Block:=data.GetUInt32;
    if (Length(FGetData)=0) or (Block<>UInt32(FGetBlock-1)) then begin
     B.SetUInt8($C4); B.SetUInt8(2); B.SetUInt8(Invoke); B.SetUInt8(1); B.SetUInt32(Block);
@@ -986,8 +1074,15 @@ begin
    if Kind=3 then TGXCommon.SetObjectCount(Count,B);
    for I:=1 to Count do begin
     E:=ReadDescriptor(data,True);
-    try Encoded:=ReadAttribute(E); PutResult; finally E.Free; end;
+    try
+     if (E.Target<>nil) and not ProtectItem(E,False,cipheredCommand,SignResponse) then begin
+      Encoded:=nil; E.Error:=TErrorCode.ecReadWriteDenied;
+     end else Encoded:=ReadAttribute(E);
+     PutResult;
+    finally E.Free; end;
    end;
+   FGetSign:=SignResponse;
+   FGetSignedRequest:=cipheredCommand=TCommand.GeneralSigning;
    Encoded:=B.ToArray; B.Clear;
    if (Length(Encoded)+40>FSettings.MaxPduSize) and ((Ord(FSettings.NegotiatedConformance) and 4)=0) then begin
     // GET block payload contains the complete AXDR value, without data/result choice.
@@ -1006,7 +1101,7 @@ begin
    try E.Value:=TGXCommon.GetData(data,Info); if not Info.Complete then raise Exception.Create('Incomplete SET value'); finally Info.Free; end;
    if ((Ord(FSettings.Connected) and 2)=0) and not((E.Target is TGXDLMSAssociationLogicalName) and (E.Index=1)) then E.Error:=TErrorCode.ecReadWriteDenied
    else if E.Target=nil then E.Error:=TErrorCode.ecUndefinedObject
-   else if (E.Index<1) or (E.Index>E.Target.GetAttributeCount) or ((Ord(GetAttributeAccess(E)) and 2)=0) then E.Error:=TErrorCode.ecReadWriteDenied
+   else if (E.Index<1) or (E.Index>E.Target.GetAttributeCount) or ((Ord(GetAttributeAccess(E)) and 2)=0) or not ProtectItem(E,False,cipheredCommand,SignResponse) then E.Error:=TErrorCode.ecReadWriteDenied
    else begin
     Events:=TArray<TValueEventArgs>.Create(E); PreWrite(Events);
     if not E.Handled then E.Target.SetValue(E); PostWrite(Events);
@@ -1023,7 +1118,7 @@ begin
    Encoded:=nil;
    if ((Ord(FSettings.Connected) and 2)=0) and not((E.Target is TGXDLMSAssociationLogicalName) and (E.Index=1)) then E.Error:=TErrorCode.ecReadWriteDenied
    else if E.Target=nil then E.Error:=TErrorCode.ecUndefinedObject
-   else if (E.Index<1) or (E.Index>E.Target.GetMethodCount) or (Ord(GetMethodAccess(E))=0) then E.Error:=TErrorCode.ecReadWriteDenied
+   else if (E.Index<1) or (E.Index>E.Target.GetMethodCount) or (Ord(GetMethodAccess(E))=0) or not ProtectItem(E,True,cipheredCommand,SignResponse) then E.Error:=TErrorCode.ecReadWriteDenied
    else begin
     Events:=TArray<TValueEventArgs>.Create(E); PreAction(Events);
     if (E.Error=TErrorCode.ecOk) and not E.Handled then Encoded:=E.Target.Invoke(E);
@@ -1038,7 +1133,7 @@ begin
    if Length(Encoded)>0 then begin B.SetUInt8(1); B.SetUInt8(0); B.SetArray(Encoded); end else B.SetUInt8(0);
   finally E.Free; end;
  end;
- reply.SetArray(WrapService(B.ToArray,cipheredCommand));
+ reply.SetArray(WrapService(B.ToArray,cipheredCommand,SignResponse));
  except on Ex: Exception do begin
   B.Clear;
   case cmd of
@@ -1046,7 +1141,7 @@ begin
   TCommand.SetRequest: B.SetArray(TBytes.Create($C5,1,Invoke,3));
   TCommand.MethodRequest: B.SetArray(TBytes.Create($C7,1,Invoke,3,0));
   end;
-  reply.SetArray(WrapService(B.ToArray,cipheredCommand));
+  reply.SetArray(WrapService(B.ToArray,cipheredCommand,SignResponse));
  end; end;
  finally B.Free; end;
 end;

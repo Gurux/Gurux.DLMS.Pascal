@@ -59,6 +59,7 @@ type
   public
   destructor Destroy; override;
   public
+  SignResponse, SignedRequest: Boolean;
   // Executed command.
   Command: TCommand;
 

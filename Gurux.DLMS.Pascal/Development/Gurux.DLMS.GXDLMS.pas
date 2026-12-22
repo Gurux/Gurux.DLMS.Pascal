@@ -407,7 +407,7 @@ begin
     TCommand.WriteResponse: Result := TCommand.GloWriteResponse;
     TCommand.SetResponse: Result := TCommand.GloSetResponse;
     TCommand.MethodResponse: Result := TCommand.GloMethodResponse;
-    TCommand.DataNotification, TCommand.DataNotificationConfirm: Result := TCommand.GeneralGloCiphering;
+    TCommand.AccessResponse, TCommand.DataNotification, TCommand.DataNotificationConfirm: Result := TCommand.GeneralGloCiphering;
     TCommand.ReleaseRequest: Result := TCommand.ReleaseRequest;
     TCommand.ReleaseResponse: Result := TCommand.ReleaseResponse;
     else
@@ -464,6 +464,7 @@ end;
 class procedure TGXDLMS.GetLNPdu(p: TGXDLMSLNParameters; reply: TGXByteBuffer);
 var
   len, pos, totalLength: Integer;
+  signedContent: TBytes;
   ciphering : Boolean;
   tmp: TGXByteBuffer;
   value: byte;
@@ -680,7 +681,7 @@ begin
           // Get request size can be bigger than PDU size.
           if (Integer(p.settings.NegotiatedConformance) and Integer(TConformance.cfGeneralBlockTransfer)) <> 0  Then
           begin
-            if (7 + len + reply.Size > p.settings.MaxPduSize) Then
+            if ((p.AccessMode and $80) = 0) and (7 + len + reply.Size > p.settings.MaxPduSize) Then
               len := p.settings.MaxPduSize - reply.Size - 7;
 
             //Cipher data only once.
@@ -692,7 +693,8 @@ begin
               p.Data.SetArray(reply);
               reply.Size := 0;
               len := p.Data.Size;
-              if (7 + len > p.settings.MaxPduSize) Then
+              if (p.AccessMode and $80) <> 0 then ciphering := False;
+              if ((p.AccessMode and $80) = 0) and (7 + len > p.settings.MaxPduSize) Then
                 len := p.settings.MaxPduSize - 7;
             end;
           end
@@ -730,6 +732,15 @@ begin
         Cipher0(p, reply);
       end;
 
+      if (p.Command in [TCommand.AccessResponse, TCommand.GetResponse, TCommand.SetResponse,
+          TCommand.MethodResponse]) and ((p.AccessMode and $80) <> 0) then
+      begin
+        signedContent := p.Settings.Cipher.SignAccess(p.Settings.SourceSystemTitle, reply.ToArray);
+        reply.Clear;
+        reply.SetArray(signedContent);
+        if (Ord(p.Settings.NegotiatedConformance) and Ord(TConformance.cfGeneralBlockTransfer)) <> 0 then
+          p.MultipleBlocks := False;
+      end;
       if (p.command = TCommand.GeneralBlockTransfer) or (p.multipleBlocks and ((Integer(p.Settings.NegotiatedConformance) and Integer(TConformance.cfGeneralBlockTransfer)) <> 0)) Then
       begin
         bb := TGXByteBuffer.Create();
@@ -804,6 +815,13 @@ var
   cmd: BYTE;
   tmp: TBytes;
 begin
+  if (p.AccessMode and $80) <> 0 then
+  begin
+    tmp := p.Settings.Cipher.EncryptSignedContent(reply.ToArray);
+    reply.Clear;
+    reply.SetArray(tmp);
+    Exit;
+  end;
   if (Integer(p.Settings.NegotiatedConformance) and Integer(TConformance.cfGeneralProtection)) = 0 Then
     cmd := Byte(GetGloMessage(p.Command))
   else
@@ -812,10 +830,11 @@ begin
   tmp := p.Settings.Cipher.Encrypt(cmd,
           p.Settings.Cipher.SystemTitle, reply.ToArray());
   reply.size := 0;
-  if p.Settings.InterfaceType = TInterfaceType.HDLC Then
+  if (p.Command <> TCommand.AccessResponse) and ((p.AccessMode and $80) = 0)
+     and (p.Settings.InterfaceType = TInterfaceType.HDLC) Then
       AddLLCBytes(p.Settings, reply);
 
-  if (p.Command = TCommand.DataNotification) or
+  if (p.Command = TCommand.AccessResponse) or (p.Command = TCommand.DataNotification) or
   (Integer(p.Settings.NegotiatedConformance) and Integer(TConformance.cfGeneralProtection) <> 0) Then
   begin
       // Add command.
@@ -2777,9 +2796,13 @@ end;
 class procedure TGXDLMS.GetPdu(settings : TGXDLMSSettings; data: TGXReplyData);
 var
   len, index: Integer;
-  cmd: TCommand;
+  cmd, expected: TCommand;
   pda: TBytes;
 begin
+  if settings.PduDepth >= 64 then
+    raise EArgumentException.Create('PDU nesting is too deep.');
+  Inc(settings.PduDepth);
+  try
     cmd := data.Command;
     // If header is not read yet or GBT message.
     if data.Command = TCommand.NONE Then
@@ -2869,6 +2892,35 @@ begin
           begin
           //Client handles this.
           end;
+        TCommand.GeneralSigning:
+          if (Integer(data.MoreData) and Integer(TRequestTypes.rtFrame)) = 0 then
+          begin
+            if not settings.IsServer or (settings.Cipher = nil) then
+              raise ESecurityError.Create('Invalid signed request');
+            settings.Cipher.VerifyAccess(settings.SourceSystemTitle, data.Data);
+            cmd := TCommand(data.Data.GetUInt8(0));
+            if settings.Cipher.Security <> TSecurity.None then
+            begin
+              case cmd of
+                TCommand.GeneralCiphering, TCommand.GeneralDedCiphering:
+                begin
+                  expected := TCommand.AccessRequest;
+                  // Signed ACCESS uses a compact header without a second title.
+                  if cmd = TCommand.GeneralCiphering then cmd := TCommand.GloGetRequest
+                  else cmd := TCommand.DedGetRequest;
+                  data.Data.SetUInt8(0, Byte(cmd));
+                end;
+                TCommand.GloGetRequest, TCommand.DedGetRequest: expected := TCommand.GetRequest;
+                TCommand.GloSetRequest, TCommand.DedSetRequest: expected := TCommand.SetRequest;
+                TCommand.GloMethodRequest, TCommand.DedMethodRequest: expected := TCommand.MethodRequest;
+                else raise ESecurityError.Create('Invalid signed cipher command');
+              end;
+              cmd := TCommand(HandleGloRequest(settings, data, Byte(cmd)));
+              if cmd <> expected then raise ESecurityError.Create('Signed command mismatch');
+            end;
+            data.CipheredCommand := TCommand.GeneralSigning;
+            data.Command := cmd;
+          end;
         TCommand.GeneralGloCiphering:
           if settings.IsServer then cmd:=TCommand(HandleGloRequest(settings,data,Byte(cmd))) else HandleGloDedResponse(settings,data,index);
         TCommand.GeneralCiphering:
@@ -2913,7 +2965,8 @@ begin
               TCommand.GloGetRequest,
               TCommand.GloSetRequest,
               TCommand.GloMethodRequest,
-              TCommand.GloEventNotificationRequest:
+              TCommand.GloEventNotificationRequest,
+              TCommand.GeneralSigning:
               begin
                 data.Command := TCommand.NONE;
                 data.Data.Position := data.CipherIndex;
@@ -2963,6 +3016,9 @@ begin
                     or (cmd = TCommand.MethodResponse))
             and ((data.MoreData = TRequestTypes.rtNone) or data.Peek))) Then
         getValueFromData(settings, data);
+  finally
+    Dec(settings.PduDepth);
+  end;
 end;
 
 class procedure TGXDLMS.HandleExceptionResponse(data: TGXReplyData);

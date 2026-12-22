@@ -110,10 +110,13 @@ type
     FReceivedData : TGXByteBuffer;
     // Reply data.
     FReplyData: TGXByteBuffer;
+    FSignedBlocks: TBytes;
+    FSignedOffset, FSignedNumber: Integer;
     FDataReceived: TDateTime;
     FInitialized: Boolean;
     FTransaction: TGXDLMSLongTransaction;
 
+    procedure NextSignedBlock(Ack: TGXByteBuffer);
     function GetTransaction(): TGXDLMSLongTransaction;override;
 
     procedure SetTransaction(AValue: TGXDLMSLongTransaction);override;
@@ -722,6 +725,7 @@ end;
 procedure TGXDLMSServer.Reset(AConnected: Boolean);
 var Counter: UInt32;
 begin
+  FSignedBlocks := nil;
   FSettings.ProtocolVersion := '';
   // Reset Ephemeral keys.
   FSettings.EphemeralBlockCipherKey := Nil;
@@ -937,10 +941,41 @@ begin
   Result := TBytes.Create(BYTE(TCommand.ConfirmedServiceError), BYTE(service), BYTE(error), code);
 end;
 
+procedure TGXDLMSServer.NextSignedBlock(Ack: TGXByteBuffer);
+var Received, Count: Integer; Last: Boolean;
+begin
+  Received := 0;
+  if Ack <> nil then
+  begin
+    Ack.GetUInt8;
+    Received := Ack.GetUInt16;
+    if (Ack.GetUInt16 <> FSignedNumber) or (TGXCommon.GetObjectCount(Ack) <> 0) or (Ack.Available <> 0) then
+      raise EArgumentException.Create('Invalid signed GBT acknowledgement');
+  end;
+  Count := Integer(FSettings.MaxPduSize) - 9;
+  if (Count < 1) or (FSignedNumber >= $FFFF) then
+    raise EArgumentException.Create('Invalid signed GBT size');
+  Last := Count >= Length(FSignedBlocks) - FSignedOffset;
+  if Last then Count := Length(FSignedBlocks) - FSignedOffset;
+  Inc(FSignedNumber);
+  FReplyData.Clear;
+  FReplyData.SetUInt8(Ord(TCommand.GeneralBlockTransfer));
+  if Last then FReplyData.SetUInt8($81) else FReplyData.SetUInt8(1);
+  FReplyData.SetUInt16(FSignedNumber);
+  FReplyData.SetUInt16(Received);
+  TGXCommon.SetObjectCount(Count, FReplyData);
+  FReplyData.SetArray(FSignedBlocks, FSignedOffset, Count);
+  Inc(FSignedOffset, Count);
+  if Last then FSignedBlocks := nil;
+  if TGXDLMS.UseHdlc(FSettings.InterfaceType) then TGXDLMS.AddLLCBytes(FSettings, FReplyData);
+end;
+
 function TGXDLMSServer.HandleCommand(cmd: TCommand; data: TGXByteBuffer; sr: TGXServerReply; cipheredCommand: TCommand): TBytes;
 var
   frame: BYTE;
+  offset: Integer;
 begin
+    if not (cmd in [TCommand.None, TCommand.GeneralBlockTransfer]) then FSignedBlocks := nil;
     frame := 0;
     if TGXDLMS.UseHdlc(FSettings.InterfaceType) and (FReplyData.Size <> 0) Then
     begin
@@ -949,6 +984,7 @@ begin
     end;
     if HandleService(cmd,data,FReplyData,cipheredCommand) then
     begin
+      if (cmd = TCommand.AccessRequest) and (FReplyData.Size = 0) then Exit(nil);
       Result := AddPduToFrame(cmd,frame,FReplyData);
       Exit;
     end;
@@ -992,7 +1028,8 @@ begin
           frame := BYTE(TCommand.Ua);
       end;
       TCommand.GeneralBlockTransfer:
-          if Not HandleGeneralBlockTransfer(data, sr, FInfo.CipheredCommand) Then
+          if Length(FSignedBlocks) <> 0 then NextSignedBlock(data)
+          else if Not HandleGeneralBlockTransfer(data, sr, FInfo.CipheredCommand) Then
           begin
             Result := Nil;
             Exit;
@@ -1018,6 +1055,20 @@ begin
           begin end;
       else
             raise Exception.Create('Invalid command.');
+    end;
+    if (cmd = TCommand.AccessRequest) and (FReplyData.Size = 0) then Exit(nil);
+    if (cmd in [TCommand.GetRequest, TCommand.SetRequest, TCommand.MethodRequest, TCommand.AccessRequest])
+      and ((Ord(FSettings.NegotiatedConformance) and Ord(TConformance.cfGeneralBlockTransfer)) <> 0) then
+    begin
+      if TGXDLMS.UseHdlc(FSettings.InterfaceType) then offset := 3 else offset := 0;
+      if (FReplyData.Size > offset + FSettings.MaxPduSize) and
+         (FReplyData.GetUInt8(offset) = Ord(TCommand.GeneralSigning)) then
+      begin
+        FSignedBlocks := FReplyData.SubArray(offset, FReplyData.Size - offset);
+        FSignedOffset := 0;
+        FSignedNumber := 0;
+        NextSignedBlock(nil);
+      end;
     end;
     Result := AddPduToFrame(cmd, frame, FReplyData);
     if (cmd = TCommand.DisconnectRequest) or
